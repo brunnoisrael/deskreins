@@ -234,3 +234,31 @@ def test_start_hooks_raises_if_not_ready(monkeypatch):
     with pytest.raises(RuntimeError):
         c.start_hooks()
     assert c._hook_thread is None
+
+
+def test_many_user_inputs_create_one_timer(monkeypatch):
+    created = []
+    real = threading.Timer
+
+    class CountingTimer(real):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            created.append(self)
+    monkeypatch.setattr(control_mod.threading, "Timer", CountingTimer)
+    c = ControlState(EventBus(), resume_after_s=30)
+    with c.acting():
+        c.user_input()
+        for _ in range(100):
+            c.user_input()
+    assert len(created) == 1
+    c.resume()
+
+
+def test_stale_timer_callback_does_not_orphan_new_timer():
+    c = ControlState(EventBus(), resume_after_s=30)
+    with c.acting():
+        c.user_input()
+    current = c._timer
+    c._on_timer(threading.Timer(1, lambda: None))  # stale token
+    assert c._timer is current
+    c.resume()

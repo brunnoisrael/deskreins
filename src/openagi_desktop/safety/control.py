@@ -84,13 +84,16 @@ class ControlState:
 
     def _arm_timer_locked(self, delay: float) -> None:
         self._cancel_timer_locked()
-        t = threading.Timer(max(delay, 0.0) + 0.01, self._on_timer)
+        t: threading.Timer = threading.Timer(
+            max(delay, 0.0) + 0.01, lambda: self._on_timer(t))
         t.daemon = True
         self._timer = t
         t.start()
 
-    def _on_timer(self) -> None:
+    def _on_timer(self, me: threading.Timer | None = None) -> None:
         with self._cond:
+            if me is not None and self._timer is not me:
+                return  # stale callback: a newer timer (or none) owns the slot
             self._timer = None
             if self._state is not RunState.PAUSED_USER:
                 return
@@ -159,7 +162,8 @@ class ControlState:
                 self._state = RunState.PAUSED_USER
                 self._publish_locked()
             self._last_input = self._clock()
-            self._arm_timer_locked(self._resume_after)
+            if self._timer is None:  # _on_timer re-arms for the remainder itself
+                self._arm_timer_locked(self._resume_after)
             self._cond.notify_all()
 
     @contextlib.contextmanager
