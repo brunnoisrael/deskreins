@@ -709,8 +709,6 @@ def run() -> None:
         bus=bus, cfg=cfg, policy=policy, broker=ApprovalBroker(bus, policy), control=control,
         lease=InputLease(), store=ObservationStore(), log=ActionLog(config_dir() / "actions.jsonl"),
     )
-    # Task 11 should OR in an overlay stop button registration here.
-    deps.stop_control_available = lambda: control.hooks_running
     app = build_app(deps)
     hooks = os.environ.get("OPENAGI_NO_HOOKS") != "1"
     if hooks:
@@ -720,7 +718,10 @@ def run() -> None:
             hooks = False
             log.warning("stop hotkey / takeover hooks unavailable: %s", e)
             bus.publish("state", warning=f"stop hotkey unavailable: {e}")
-    _start_overlay(deps)
+    overlay_thread = _start_overlay(deps)
+    deps.stop_control_available = lambda: (
+        control.hooks_running or (overlay_thread is not None and overlay_thread.is_alive())
+    )
     try:
         app.run()  # stdio
     finally:
