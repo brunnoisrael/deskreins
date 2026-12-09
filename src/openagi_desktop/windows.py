@@ -7,6 +7,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 
 from .capture import list_monitors
+from .dpi import enable_dpi_awareness
 
 Rect = tuple[int, int, int, int]
 
@@ -188,6 +189,7 @@ def _info(hwnd: int, monitors, elev_cache: dict | None = None) -> WindowInfo:
 
 def list_windows() -> list[WindowInfo]:
     """Visible, non-tool, titled, non-cloaked top-level windows in z-order (top first)."""
+    enable_dpi_awareness()
     monitors = list_monitors()
     cache: dict[int, bool] = {}
     out: list[WindowInfo] = []
@@ -207,6 +209,7 @@ def list_windows() -> list[WindowInfo]:
 
 
 def foreground() -> WindowInfo | None:
+    enable_dpi_awareness()
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
         return None
@@ -214,6 +217,7 @@ def foreground() -> WindowInfo | None:
 
 
 def window_at(px: int, py: int) -> WindowInfo | None:
+    enable_dpi_awareness()
     hwnd = user32.WindowFromPoint(wintypes.POINT(px, py))
     if not hwnd:
         return None

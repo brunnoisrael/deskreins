@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageGrab
 
+from .dpi import enable_dpi_awareness
+
 Rect = tuple[int, int, int, int]
 
 
@@ -57,6 +59,7 @@ _MDT_EFFECTIVE_DPI = 0
 
 
 def list_monitors() -> list[Monitor]:
+    enable_dpi_awareness()
     user32 = ctypes.windll.user32
     shcore = ctypes.windll.shcore
     found: list[tuple[Rect, float, bool]] = []
@@ -100,6 +103,7 @@ def virtual_rect(monitors: list[Monitor]) -> Rect:
 
 def capture(region: Rect | None = None, monitor: int | None = None, max_edge: int = 1568) -> Shot:
     """Grab a physical-pixel region (default: monitor, else whole virtual desktop)."""
+    enable_dpi_awareness()
     if region is None:
         monitors = list_monitors()
         if monitor is not None:

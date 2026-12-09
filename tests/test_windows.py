@@ -61,3 +61,18 @@ def test_window_at_center_of_foreground():
     assert fg is not None
     l, t, r, b = fg.rect
     assert window_at((l + r) // 2, (t + b) // 2).hwnd == fg.hwnd
+
+
+def test_list_windows_enables_dpi_awareness_itself():
+    import subprocess
+    import sys
+    code = (
+        "from openagi_desktop.windows import list_windows\n"
+        "from openagi_desktop.dpi import is_per_monitor_v2\n"
+        "assert not is_per_monitor_v2()\n"
+        "list_windows()\n"
+        "assert is_per_monitor_v2()\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       env={**os.environ, "PYTHONPATH": "src"})
+    assert r.returncode == 0, r.stderr
