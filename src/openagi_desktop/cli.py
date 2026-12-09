@@ -15,8 +15,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    # Subcommands are stubs until later tasks implement them.
-    return 0 if args.command in ("serve", "install", "uninstall") else 2
+    if args.command == "serve":
+        from .server import run
+
+        run()
+        return 0
+    # install / uninstall are stubs until a later task implements them.
+    return 0 if args.command in ("install", "uninstall") else 2
 
 
 if __name__ == "__main__":

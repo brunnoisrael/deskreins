@@ -7,9 +7,13 @@ without touch()). This also lets release happen from any caller thread.
 from __future__ import annotations
 
 import ctypes
+import logging
 import threading
 import time
+from collections.abc import Callable
 from ctypes import wintypes
+
+log = logging.getLogger(__name__)
 
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _k32.CreateMutexW.restype = wintypes.HANDLE
@@ -75,6 +79,13 @@ class InputLease:
         self._owner: threading.Thread | None = None
         self._release_ev = threading.Event()
         self._last_touch = 0.0
+        # Called (from the owner thread) after a held lease is let go: release() or idle.
+        self.on_release: Callable[[], None] | None = None
+
+    @property
+    def held(self) -> bool:
+        o = self._owner
+        return o is not None and o.is_alive()
 
     def acquire(self) -> tuple[bool, str]:
         """Try to take the lease. Returns (ok, holder_client); holder is us when ok."""
@@ -147,3 +158,8 @@ class InputLease:
             if not ready.is_set():
                 result.append((False, ""))
                 ready.set()
+            if held and self.on_release is not None:
+                try:
+                    self.on_release()
+                except Exception:
+                    log.exception("lease on_release callback failed")

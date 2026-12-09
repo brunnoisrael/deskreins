@@ -11,6 +11,7 @@ import atexit
 import ctypes
 import threading
 import time
+from collections.abc import Callable
 from ctypes import wintypes
 
 from .capture import list_monitors, virtual_rect
@@ -169,18 +170,24 @@ def click(px: int, py: int, button: str = "left", count: int = 1) -> None:
             time.sleep(0.03)
 
 
-def drag(p1: tuple[int, int], p2: tuple[int, int], steps: int = 12) -> None:
+def drag(p1: tuple[int, int], p2: tuple[int, int], steps: int = 12,
+         should_abort: Callable[[], bool] | None = None) -> bool:
+    """Left-drag p1 -> p2. `should_abort` is checked before each step; if it returns True the
+    drag stops where it is (button still released) and False is returned."""
     with _lock:
         move(*p1)
         time.sleep(0.05)
         _button_down("left")
         try:
             for i in range(1, steps + 1):
+                if should_abort is not None and should_abort():
+                    return False
                 x = p1[0] + round((p2[0] - p1[0]) * i / steps)
                 y = p1[1] + round((p2[1] - p1[1]) * i / steps)
                 move(x, y)
                 time.sleep(0.01)
             time.sleep(0.05)
+            return True
         finally:
             _button_up("left")
 

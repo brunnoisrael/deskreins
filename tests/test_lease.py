@@ -55,3 +55,17 @@ def test_reacquire_by_same_lease_is_ok():
     a = InputLease(name=n, idle_release_s=30, client="A")
     assert a.acquire()[0] and a.acquire() == (True, "A")
     a.release()
+
+
+def test_held_and_on_release_callback():
+    import uuid
+    a = InputLease(name=NAME + "-cb-" + uuid.uuid4().hex, idle_release_s=0.3, client="A")
+    released = []
+    a.on_release = lambda: released.append(1)
+    assert not a.held
+    assert a.acquire()[0] and a.held
+    time.sleep(0.7)  # idle release
+    assert not a.held and released == [1]
+    assert a.acquire()[0]
+    a.release()
+    assert released == [1, 1]

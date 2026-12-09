@@ -124,3 +124,23 @@ def test_release_stale(monkeypatch):
     sent.clear()
     down.clear()
     assert input_mod.release_stale() == [] and sent == []
+
+
+def test_drag_should_abort_releases_button(monkeypatch):
+    sent = []
+    monkeypatch.setattr(input_mod, "_send", lambda evs: sent.extend(evs))
+    monkeypatch.setattr(input_mod, "_normalize", lambda x, y, vrect=None: (x, y))
+    monkeypatch.setattr(input_mod.time, "sleep", lambda s: None)
+    checks = []
+
+    def abort():
+        checks.append(1)
+        return len(checks) >= 3
+
+    assert input_mod.drag((0, 0), (120, 0), steps=12, should_abort=abort) is False
+    assert input_mod._pressed == set()
+    assert any(e.type == input_mod.INPUT_MOUSE and e.mi.dwFlags & input_mod.MOUSEEVENTF_LEFTUP for e in sent)
+    moves = [e for e in sent if e.type == input_mod.INPUT_MOUSE and e.mi.dwFlags & input_mod.MOUSEEVENTF_MOVE]
+    assert len(moves) < 13  # stopped early
+    sent.clear()
+    assert input_mod.drag((0, 0), (120, 0), steps=4) is True

@@ -1,0 +1,646 @@
+"""MCP server (FastMCP, stdio): observe/screenshot/zoom plus gated action tools.
+
+Every action tool goes through `_Server._act`: intent -> stop gate -> input lease ->
+target resolution -> app policy (+ approval) -> act -> action_done -> action log.
+Tool results are one-line texts starting with a code ("ok", "stopped", "busy", "blocked",
+"denied", "timeout", "stale_target", "forbidden_keys", ...); tools never raise.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import logging
+import ntpath
+import os
+import sys
+import threading
+import time
+from dataclasses import dataclass
+from functools import partial
+from typing import Any, Callable
+
+import anyio
+from mcp.server.fastmcp import FastMCP
+from mcp.types import ImageContent, TextContent
+from PIL import Image as PILImage
+
+from . import capture as capture_mod
+from . import input as input_mod
+from . import windows as windows_mod
+from .actionlog import ActionLog
+from .annotate import annotate
+from .config import Config, config_dir, load_config
+from .dpi import enable_dpi_awareness
+from .events import EventBus
+from .keys import is_forbidden, parse_keys
+from .safety.approval import ApprovalBroker
+from .safety.control import ControlState, RunState
+from .safety.lease import InputLease
+from .safety.policy import AppPolicy
+from .targets import Observation, ObservationStore, Resolved, TargetError, resolve
+from .uia import center_in_image, snapshot as uia_snapshot, summarize
+from .windows import WindowInfo
+
+log = logging.getLogger(__name__)
+
+SERVER_NAME = "openagi-desktop"
+INSTRUCTIONS = (
+    "Call observe first. Every action needs `why` (one sentence: what and why) — it is shown "
+    "to the user. Re-observe after each action. If a tool returns blocked/denied/stopped, do "
+    "not retry; report to the caller."
+)
+STOPPED_MSG = "stopped: user pressed stop; wait for the user"
+WAIT_MAX_S = 30.0
+_BUTTONS = ("left", "right", "middle")
+_DIRECTIONS = ("up", "down", "left", "right")
+_JPEG_QUALITY = 85
+_MAX_WINDOWS_LISTED = 20
+Target = int | str | dict  # element id (int or "[12]") or {"x", "y"} point
+
+
+@dataclass
+class Deps:
+    bus: EventBus
+    cfg: Config
+    policy: AppPolicy
+    broker: ApprovalBroker
+    control: ControlState
+    lease: InputLease
+    store: ObservationStore
+    log: ActionLog
+    capture: Any = capture_mod  # needs capture(region, monitor, max_edge), list_monitors()
+    snapshot: Callable = uia_snapshot
+    inputs: Any = input_mod  # click, drag, scroll, press, type_text
+    wins: Any = windows_mod  # foreground, window_at, list_windows, focus, launch
+    approval_timeout_s: float = 30.0
+    gate_timeout_s: float = 60.0
+    sleep: Callable[[float], None] = time.sleep
+
+
+class _Refused(Exception):
+    """Internal: stop the pipeline and return `text` as the tool result."""
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.text = text
+
+
+def _text(s: str) -> TextContent:
+    return TextContent(type="text", text=s)
+
+
+def _image(img: PILImage.Image) -> ImageContent:
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, "JPEG", quality=_JPEG_QUALITY)
+    return ImageContent(type="image", data=base64.b64encode(buf.getvalue()).decode("ascii"),
+                        mimeType="image/jpeg")
+
+
+def _clean(s: str, n: int = 60) -> str:
+    s = " ".join(str(s).split()).replace('"', "'")
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def _exe_of(app: str) -> str:
+    return ntpath.basename((app or "").strip().replace("/", "\\")).lower()
+
+
+class _Server:
+    def __init__(self, deps: Deps) -> None:
+        self.d = deps
+        self.app = FastMCP(SERVER_NAME, instructions=INSTRUCTIONS)
+        self._client: str | None = None
+        self._act_lock = threading.Lock()
+        deps.lease.on_release = lambda: deps.bus.publish("state", lease=None)
+        self._register()
+
+    # -- helpers ---------------------------------------------------------------
+    def _note_client(self) -> None:
+        if self._client is not None:
+            return
+        try:
+            name = self.app.get_context().session.client_params.clientInfo.name
+        except Exception:
+            return
+        if name:
+            self._client = name
+            if not self.d.lease.client:
+                self.d.lease.client = name
+            self.d.bus.publish("client", name=name)
+
+    async def _run(self, fn, *args, **kwargs):
+        self._note_client()
+        return await anyio.to_thread.run_sync(partial(fn, *args, **kwargs))
+
+    def _find_window(self, spec: str) -> WindowInfo:
+        s = (spec or "").strip()
+        if not s:
+            raise _Refused("bad_args: window is empty")
+        wins = self.d.wins.list_windows()
+        if s.isdigit():
+            for w in wins:
+                if w.hwnd == int(s):
+                    return w
+        low = s.lower()
+        for w in wins:
+            if w.exe == low or w.exe == low + ".exe":
+                return w
+        for w in wins:
+            if low in w.title.lower():
+                return w
+        raise _Refused(f"not_found: no window matching {spec!r}; call observe to list windows")
+
+    def _region_physical(self, region: Any) -> tuple[tuple[int, int, int, int], Observation]:
+        obs = self.d.store.last()
+        if obs is None:
+            raise _Refused("no_observation: no observation yet; call observe/screenshot first")
+        if not isinstance(region, dict):
+            raise _Refused("bad_region: region must be {x1, y1, x2, y2}")
+        vals = [region.get(k) for k in ("x1", "y1", "x2", "y2")]
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
+            raise _Refused("bad_region: region needs numeric x1, y1, x2, y2")
+        w, h = obs.shot_map.size
+        x1, y1, x2, y2 = (max(0.0, min(float(v), lim)) for v, lim in zip(vals, (w, h, w, h)))
+        if x2 - x1 < 1 or y2 - y1 < 1:
+            raise _Refused("bad_region: need x1 < x2 and y1 < y2 inside the last screenshot")
+        l, t = obs.shot_map.to_physical(x1, y1)
+        r, b = obs.shot_map.to_physical(x2, y2)
+        return (l, t, max(r, l + 1), max(b, t + 1)), obs
+
+    def _maybe_save(self, img: PILImage.Image, kind: str, gen: int) -> str:
+        if not self.d.cfg.screenshot_to_file:
+            return ""
+        try:
+            d = config_dir() / "shots"
+            d.mkdir(parents=True, exist_ok=True)
+            p = d / f"{kind}-{gen}-{int(time.time() * 1000)}.png"
+            img.save(p, "PNG")
+            return f"\nsaved: {p}"
+        except Exception as e:
+            log.warning("screenshot_to_file failed: %s", e)
+            return f"\n(save failed: {e})"
+
+    # -- read-only tools -------------------------------------------------------
+    def observe(self, window: str | None = None) -> list:
+        try:
+            win = self._find_window(window) if window else self.d.wins.foreground()
+        except _Refused as r:
+            return [_text(r.text)]
+        monitor = win.monitor if (window and win is not None) else None
+        shot = self.d.capture.capture(None, monitor, self.d.cfg.max_image_edge)
+        if win is not None:
+            els = self.d.snapshot(win)
+            visible = [e for e in els if center_in_image(e, shot.map) is not None]
+            summary = summarize(visible, win, shot.map, partial=getattr(els, "partial", None))
+        else:
+            visible = []
+            summary = "window: (none in foreground)"
+        gen = self.d.store.set(Observation(shot.map, {e.id: e for e in visible}, win, time.time()))
+        img = annotate(shot.image, visible, shot.map)
+        lines = [f"obs={gen} image {shot.map.size[0]}x{shot.map.size[1]} "
+                 f"(coordinates and [ids] refer to this observation)", summary, "windows:"]
+        try:
+            for w in self.d.wins.list_windows()[:_MAX_WINDOWS_LISTED]:
+                lines.append(f'- "{_clean(w.title)}" ({w.exe}) hwnd={w.hwnd} monitor={w.monitor}'
+                             + (" elevated" if w.elevated else ""))
+        except Exception as e:
+            lines.append(f"(window list failed: {e})")
+        text = "\n".join(lines) + self._maybe_save(img, "observe", gen)
+        self.d.bus.publish("observation", obs=gen, window=win.exe if win else None,
+                           elements=len(visible))
+        return [_text(text), _image(img)]
+
+    def screenshot(self, region: dict | None = None, monitor: int | None = None) -> list:
+        try:
+            phys = self._region_physical(region)[0] if region is not None else None
+            if phys is None and monitor is not None:
+                mons = self.d.capture.list_monitors()
+                if not (isinstance(monitor, int) and 0 <= monitor < len(mons)):
+                    raise _Refused(f"bad_args: monitor must be 0..{len(mons) - 1}")
+        except _Refused as r:
+            return [_text(r.text)]
+        shot = self.d.capture.capture(phys, monitor if phys is None else None,
+                                      self.d.cfg.max_image_edge)
+        gen = self.d.store.set(Observation(shot.map, {}, None, time.time()))
+        text = (f"obs={gen} image {shot.map.size[0]}x{shot.map.size[1]} (no element ids; "
+                f"coordinates refer to this image; use observe for [ids])")
+        text += self._maybe_save(shot.image, "screenshot", gen)
+        self.d.bus.publish("observation", obs=gen, window=None, elements=0)
+        return [_text(text), _image(shot.image)]
+
+    def zoom(self, region: dict) -> list:
+        try:
+            phys, obs = self._region_physical(region)
+        except _Refused as r:
+            return [_text(r.text)]
+        edge = self.d.cfg.max_image_edge
+        shot = self.d.capture.capture(phys, None, edge)
+        img = shot.image
+        long_edge = max(img.size)
+        scale = min(4.0, edge / long_edge) if long_edge else 1.0
+        if scale > 1.0:
+            img = img.resize((max(1, round(img.size[0] * scale)), max(1, round(img.size[1] * scale))),
+                             PILImage.LANCZOS)
+        r = region
+        text = (f"zoom of ({r['x1']},{r['y1']})-({r['x2']},{r['y2']}) of obs={obs.gen}, "
+                f"image {img.size[0]}x{img.size[1]}; keep using obs={obs.gen} coordinates "
+                f"(not this image's) for actions")
+        text += self._maybe_save(img, "zoom", obs.gen)
+        return [_text(text), _image(img)]
+
+    def narrate(self, plan: str) -> str:
+        self.d.bus.publish("plan", plan=str(plan)[:2000])
+        return "ok: shown to the user"
+
+    # -- action pipeline -------------------------------------------------------
+    def _check_gate(self) -> None:
+        s = self.d.control.gate(self.d.gate_timeout_s)
+        if s is RunState.STOPPED:
+            raise _Refused(STOPPED_MSG)
+        if s is RunState.PAUSED_USER:
+            raise _Refused("paused: the user is using the computer; observe again later")
+
+    def _take_lease(self) -> None:
+        was = self.d.lease.held
+        ok, holder = self.d.lease.acquire()
+        if not ok:
+            self.d.bus.publish("state", lease_busy=holder or "another client")
+            raise _Refused(f"busy: desktop in use by {holder or 'another client'}")
+        if not was:
+            self.d.bus.publish("state", lease=self.d.lease.client or "unknown")
+
+    def _resolve(self, target: Any, obs: int | None) -> Resolved:
+        try:
+            return resolve(target, self.d.store, expected_gen=obs)
+        except TargetError as e:
+            raise _Refused(f"{e.code}: {e}") from None
+
+    def _check_obs(self, obs: int | None) -> None:
+        """For tools without a target: refuse if the caller acts on an outdated observation."""
+        if obs is None:
+            return
+        last = self.d.store.last()
+        if last is None or last.gen != obs:
+            raise _Refused("stale_target: observation is outdated; observe again")
+
+    def _authorize(self, action: str, window: WindowInfo | None, vks: list[int] | None = None) -> None:
+        dec = self.d.policy.check(action, window, vks=vks)
+        if not dec.ok and dec.reason == "needs_approval" and window is not None:
+            ans = self.d.broker.request(window.exe, timeout_s=self.d.approval_timeout_s)
+            if ans == "timeout":
+                raise _Refused(f"timeout: no answer to the approval request for {window.exe}; "
+                               "ask the user to allow it")
+            if ans not in ("once", "always"):
+                raise _Refused(f"denied: user denied {window.exe}")
+            dec = self.d.policy.check(action, window, vks=vks)
+        if dec.ok:
+            return
+        exe = window.exe if window is not None else "?"
+        reason = dec.reason
+        if reason == "elevated":
+            raise _Refused(f"blocked: elevated ({exe} runs as administrator; input would be dropped)")
+        if reason == "click_only":
+            raise _Refused(f"blocked: click_only ({exe} accepts clicks and scrolling only)")
+        if reason == "forbidden_keys":
+            raise _Refused("forbidden_keys: this key combination is never sent")
+        if reason == "denied":
+            raise _Refused(f"blocked: denied app {exe}")
+        raise _Refused(f"blocked: {reason}")
+
+    def _act(self, tool: str, why: str, args: dict, fn: Callable[[], str],
+             sensitive: bool = False) -> str:
+        """Common pipeline. `fn` runs the tool-specific steps (resolve/authorize via the
+        helpers, then `self._do(...)`) and returns the one-line result."""
+        bus = self.d.bus
+        bus.publish("intent", tool=tool, why=str(why))
+        ok = False
+        try:
+            with self._act_lock:
+                if not str(why or "").strip():
+                    raise _Refused("bad_args: why is required (one sentence: what and why)")
+                self._check_gate()
+                result = fn()
+                ok = True
+        except _Refused as r:
+            result = r.text
+            if not result.startswith(("stopped", "busy")):
+                bus.publish("blocked", tool=tool, reason=result)
+        except Exception as e:  # never raise into the MCP layer
+            log.exception("tool %s failed", tool)
+            result = f"error: {type(e).__name__}: {e}"
+        bus.publish("action_done", tool=tool, ok=ok, summary=result)
+        self.d.log.write(tool, str(why), args, result, sensitive=sensitive)
+        return result
+
+    def _do(self, tool: str, point: tuple[int, int] | None, window: WindowInfo | None,
+            action: Callable[[], Any]) -> Any:
+        """Lease, final stop check, publish action_started, run under control.acting()."""
+        self._take_lease()
+        self._check_gate()  # approval may have taken a while: re-check stop
+        self.d.bus.publish("action_started", tool=tool, point=point,
+                           app=window.exe if window is not None else None)
+        with self.d.control.acting():
+            out = action()
+        self.d.lease.touch()
+        return out
+
+    @staticmethod
+    def _desc(res: Resolved) -> str:
+        if res.element is not None:
+            return f'[{res.element.id}] {res.element.role} "{_clean(res.element.name, 40)}"'
+        return f"physical ({res.point[0]},{res.point[1]})"
+
+    # -- action tools ------------------------------------------------------------
+    def click(self, target: Any, why: str, button: str = "left", count: int = 1,
+              obs: int | None = None) -> str:
+        def go() -> str:
+            if button not in _BUTTONS:
+                raise _Refused(f"bad_args: button must be one of {', '.join(_BUTTONS)}")
+            if not isinstance(count, int) or not 1 <= count <= 3:
+                raise _Refused("bad_args: count must be 1..3")
+            res = self._resolve(target, obs)
+            win = self.d.wins.window_at(*res.point)
+            self._authorize("click", win)
+            self._do("click", res.point, win,
+                     lambda: self.d.inputs.click(res.point[0], res.point[1], button, count))
+            return f"ok: {button} click x{count} on {self._desc(res)}"
+        return self._act("click", why, {"target": target, "button": button, "clicks": count}, go)
+
+    def type_(self, text: str, why: str, target: Any = None, obs: int | None = None) -> str:
+        def go() -> str:
+            if not isinstance(text, str) or text == "":
+                raise _Refused("bad_args: text is empty")
+            if target is not None:
+                res = self._resolve(target, obs)
+                if res.element is not None and res.element.is_password:
+                    raise _Refused("blocked: password field (the user must type passwords)")
+                win = self.d.wins.window_at(*res.point)
+                self._authorize("click", win)
+                self._authorize("type", win)
+                point = res.point
+
+                def act():
+                    self.d.inputs.click(point[0], point[1], "left", 1)
+                    self.d.inputs.type_text(text)
+                self._do("type", point, win, act)
+                return f"ok: typed {len(text)} chars into {self._desc(res)}"
+            win = self.d.wins.foreground()
+            self._authorize("type", win)
+            self._do("type", None, win, lambda: self.d.inputs.type_text(text))
+            return f"ok: typed {len(text)} chars into the focused window ({win.exe})"
+        # Typed text is always treated as sensitive: we cannot reliably know what it is.
+        return self._act("type", why, {"text": text, "target": target}, go, sensitive=True)
+
+    def key(self, keys: str, why: str, obs: int | None = None) -> str:
+        def go() -> str:
+            self._check_obs(obs)
+            try:
+                vks = parse_keys(keys)
+            except ValueError as e:
+                raise _Refused(f"bad_keys: {e}") from None
+            if is_forbidden(vks):
+                raise _Refused(f"forbidden_keys: {keys!r} is never sent (Windows key / Ctrl+Esc)")
+            win = self.d.wins.foreground()
+            self._authorize("key", win, vks=vks)
+            self._do("key", None, win, lambda: self.d.inputs.press(vks))
+            return f"ok: pressed {keys} in {win.exe}"
+        return self._act("key", why, {"keys": keys}, go)
+
+    def scroll(self, direction: str, amount: int, why: str, target: Any = None,
+               obs: int | None = None) -> str:
+        def go() -> str:
+            if direction not in _DIRECTIONS:
+                raise _Refused(f"bad_args: direction must be one of {', '.join(_DIRECTIONS)}")
+            if not isinstance(amount, int) or not 1 <= amount <= 50:
+                raise _Refused("bad_args: amount must be 1..50")
+            if target is None:
+                o = self.d.store.last()
+                if o is None:
+                    raise _Refused("no_observation: no observation yet; call observe first")
+                w, h = o.shot_map.size
+                res = self._resolve({"x": w // 2, "y": h // 2}, obs)
+            else:
+                res = self._resolve(target, obs)
+            win = self.d.wins.window_at(*res.point)
+            self._authorize("scroll", win)
+            self._do("scroll", res.point, win,
+                     lambda: self.d.inputs.scroll(res.point[0], res.point[1], direction, amount))
+            return f"ok: scrolled {direction} {amount} at {self._desc(res)}"
+        return self._act("scroll", why, {"direction": direction, "amount": amount,
+                                         "target": target}, go)
+
+    def drag(self, start: Any, end: Any, why: str, obs: int | None = None) -> str:
+        def go() -> str:
+            a = self._resolve(start, obs)
+            b = self._resolve(end, obs)
+            wa = self.d.wins.window_at(*a.point)
+            wb = self.d.wins.window_at(*b.point)
+            self._authorize("drag", wa)
+            if wb is None or wa is None or wb.hwnd != wa.hwnd:
+                self._authorize("drag", wb)
+
+            def aborted() -> bool:
+                return self.d.control.gate(0) is not RunState.RUNNING
+
+            done = self._do("drag", a.point, wa,
+                            lambda: self.d.inputs.drag(a.point, b.point, should_abort=aborted))
+            if done is False:
+                s = self.d.control.state
+                if s is RunState.STOPPED:
+                    raise _Refused("stopped: user pressed stop during the drag; wait for the user")
+                raise _Refused("paused: the user took over during the drag; observe again")
+            return f"ok: dragged from {self._desc(a)} to {self._desc(b)}"
+        return self._act("drag", why, {"start": start, "end": end}, go)
+
+    def focus_window(self, window: str, why: str, obs: int | None = None) -> str:
+        def go() -> str:
+            self._check_obs(obs)
+            w =self._find_window(window)
+            self._authorize("focus", w)
+            ok = self._do("focus_window", None, w, lambda: self.d.wins.focus(w.hwnd))
+            if not ok:
+                raise _Refused(f"failed: Windows refused to bring \"{_clean(w.title)}\" to the front")
+            return f'ok: focused "{_clean(w.title)}" ({w.exe}); observe again'
+        return self._act("focus_window", why, {"target": window}, go)
+
+    def launch(self, app: str, why: str, obs: int | None = None) -> str:
+        def go() -> str:
+            self._check_obs(obs)
+            exe = _exe_of(app)
+            if not exe:
+                raise _Refused("bad_args: app is empty")
+            synthetic = WindowInfo(0, app, exe, 0, (0, 0, 0, 0), False, 0)
+            self._authorize("launch", synthetic)
+            try:
+                pid = self._do("launch", None, synthetic, lambda: self.d.wins.launch(app))
+            except OSError as e:
+                raise _Refused(f"failed: cannot launch {app!r}: {e}") from None
+            return f"ok: launched {app} (pid {pid or 'unknown'}); observe after it opens"
+        return self._act("launch", why, {"app": app}, go)
+
+    def wait(self, seconds: float, why: str) -> str:
+        def go() -> str:
+            try:
+                total = max(0.0, min(float(seconds), WAIT_MAX_S))
+            except (TypeError, ValueError):
+                raise _Refused("bad_args: seconds must be a number") from None
+            left = total
+            while left > 0:
+                step = min(0.25, left)
+                self.d.sleep(step)
+                left -= step
+                if self.d.control.state is RunState.STOPPED:
+                    raise _Refused(STOPPED_MSG)
+            return f"ok: waited {total:g} s"
+        return self._act("wait", why, {"amount": seconds}, go)
+
+    # -- registration ------------------------------------------------------------
+    def _register(self) -> None:
+        mcp, s = self.app, self
+        tool = partial(mcp.tool, structured_output=False)
+
+        @tool(name="observe")
+        async def observe(window: str | None = None) -> list:
+            """Screenshot of the whole virtual desktop (or, with `window` = title/exe/hwnd, of
+            that window's monitor) annotated with numbered boxes, plus a text list of the
+            window's UI elements ([id] role "name" @(x,y)) and of the open windows. Returns
+            `obs=<n>`: pass it as `obs` to actions. Call first and after every action."""
+            return await s._run(s.observe, window)
+
+        @tool(name="screenshot")
+        async def screenshot(region: dict | None = None, monitor: int | None = None) -> list:
+            """Plain screenshot (no element ids). `region` {x1,y1,x2,y2} in last-screenshot
+            coordinates, or `monitor` index; default whole virtual desktop. Replaces the
+            coordinate space for later actions."""
+            return await s._run(s.screenshot, region, monitor)
+
+        @tool(name="zoom")
+        async def zoom(region: dict) -> list:
+            """Magnified view of `region` {x1,y1,x2,y2} (last-screenshot coordinates) to read
+            small text. Does not change the coordinate space: keep acting in the last
+            observe/screenshot coordinates."""
+            return await s._run(s.zoom, region)
+
+        @tool(name="click")
+        async def click(target: Target, why: str, button: str = "left", count: int = 1,
+                        obs: int | None = None) -> str:
+            """Click an element id from the last observe (e.g. 12) or a point {"x","y"} in
+            last-screenshot coordinates. button: left|right|middle; count 1-3 (2 = double)."""
+            return await s._run(s.click, target, why, button, count, obs)
+
+        @tool(name="type")
+        async def type_(text: str, why: str, target: Target | None = None,
+                        obs: int | None = None) -> str:
+            """Type text (any Unicode). With `target`, clicks it first; otherwise types into
+            the focused window. Never types into password fields."""
+            return await s._run(s.type_, text, why, target, obs)
+
+        @tool(name="key")
+        async def key(keys: str, why: str, obs: int | None = None) -> str:
+            """Press a key combination in the focused window, e.g. "ctrl+s", "enter",
+            "alt+f4", "shift+tab". The Windows key and Ctrl+Esc are never sent."""
+            return await s._run(s.key, keys, why, obs)
+
+        @tool(name="scroll")
+        async def scroll(direction: str, amount: int, why: str, target: Target | None = None,
+                         obs: int | None = None) -> str:
+            """Scroll up|down|left|right by `amount` notches at `target` (element id or
+            {"x","y"}); default the center of the last screenshot."""
+            return await s._run(s.scroll, direction, amount, why, target, obs)
+
+        @tool(name="drag")
+        async def drag(start: Target, end: Target, why: str, obs: int | None = None) -> str:
+            """Left-button drag from `start` to `end` (element ids or {"x","y"} points in
+            last-screenshot coordinates)."""
+            return await s._run(s.drag, start, end, why, obs)
+
+        @tool(name="focus_window")
+        async def focus_window(window: str, why: str, obs: int | None = None) -> str:
+            """Bring a window to the front by title substring, exe name or hwnd (see the
+            windows list in observe)."""
+            return await s._run(s.focus_window, window, why, obs)
+
+        @tool(name="launch")
+        async def launch(app: str, why: str, obs: int | None = None) -> str:
+            """Start an application: exe name (e.g. "notepad.exe"), full path, or a
+            shell:AppsFolder\\... id. The user may be asked to approve the app."""
+            return await s._run(s.launch, app, why, obs)
+
+        @tool(name="narrate")
+        async def narrate(plan: str) -> str:
+            """Show your short plan to the user on the screen overlay."""
+            return await s._run(s.narrate, plan)
+
+        @tool(name="wait")
+        async def wait(seconds: float, why: str) -> str:
+            """Wait for the UI to settle (max 30 s), then observe again."""
+            return await s._run(s.wait, seconds, why)
+
+
+def build_app(deps: Deps) -> FastMCP:
+    srv = _Server(deps)
+    srv.app._openagi = srv  # keep a handle for run()/tests
+    return srv.app
+
+
+def _start_overlay(deps: Deps):
+    if os.environ.get("OPENAGI_NO_OVERLAY") == "1":
+        return None
+    try:
+        from .overlay.controller import start_overlay  # Task 11
+    except ImportError:
+        log.info("overlay not available; running without it")
+        return None
+    try:
+        return start_overlay(deps.bus, deps.cfg, deps.broker, deps.control)
+    except Exception:
+        log.exception("overlay failed to start; continuing without it")
+        deps.bus.publish("state", warning="overlay failed to start")
+        return None
+
+
+def run() -> None:
+    enable_dpi_awareness()
+    cfg = load_config()
+    logging.basicConfig(stream=sys.stderr, level=getattr(logging, cfg.log_level.upper(), logging.INFO),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if os.environ.get("OPENAGI_NO_RELEASE_STALE") != "1":  # tests: send no input at all
+        try:
+            released = input_mod.release_stale()
+            if released:
+                log.warning("released stale keys/buttons at start: %s", released)
+        except Exception:
+            log.exception("release_stale failed")
+    bus = EventBus()
+    policy = AppPolicy(cfg)
+    control = ControlState(bus)
+    deps = Deps(
+        bus=bus, cfg=cfg, policy=policy, broker=ApprovalBroker(bus, policy), control=control,
+        lease=InputLease(), store=ObservationStore(), log=ActionLog(config_dir() / "actions.jsonl"),
+    )
+    app = build_app(deps)
+    hooks = os.environ.get("OPENAGI_NO_HOOKS") != "1"
+    if hooks:
+        try:
+            control.start_hooks(cfg.stop_hotkey)
+        except Exception as e:
+            hooks = False
+            log.warning("stop hotkey / takeover hooks unavailable: %s", e)
+            bus.publish("state", warning=f"stop hotkey unavailable: {e}")
+    _start_overlay(deps)
+    try:
+        app.run()  # stdio
+    finally:
+        try:
+            input_mod.release_all()
+        except Exception:
+            log.exception("release_all failed at shutdown")
+        try:
+            deps.lease.release()
+        except Exception:
+            log.exception("lease release failed at shutdown")
+        if hooks:
+            try:
+                control.stop_hooks()
+            except Exception:
+                log.exception("stop_hooks failed at shutdown")
