@@ -18,6 +18,8 @@ class ApprovalBroker:
         self._lock = threading.Lock()
 
     def request(self, exe: str, timeout_s: float = 30.0) -> str:
+        if not exe or not exe.strip():
+            return "deny"
         rid = uuid.uuid4().hex
         ev, box = threading.Event(), []
         with self._lock:

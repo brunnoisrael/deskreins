@@ -32,6 +32,7 @@ CLICK_ONLY_APPS = {
 }
 DENIED_WINDOW_CLASSES = {"credential dialog xaml host"}
 _CLICK_ONLY_BLOCKED = {"type", "key", "drag"}
+KNOWN_ACTIONS = {"click", "drag", "scroll", "type", "key", "focus", "launch"}
 
 
 @dataclass
@@ -44,15 +45,23 @@ def _norm(exe: str) -> str:
     return ntpath.basename((exe or "").replace("/", "\\")).lower()
 
 
-def _window_class(hwnd: int) -> str:
+def _window_class(hwnd: int) -> str | None:
+    """Class name, "" when there is no hwnd, None when the lookup fails."""
     if not hwnd:
         return ""
     try:
         buf = ctypes.create_unicode_buffer(256)
         n = ctypes.windll.user32.GetClassNameW(hwnd, buf, 256)
-        return buf.value if n else ""
+        return buf.value if n else None
     except Exception:
-        return ""
+        return None
+
+
+def _require(exe: str) -> str:
+    e = _norm(exe)
+    if not e:
+        raise ValueError("empty app name")
+    return e
 
 
 class AppPolicy:
@@ -65,6 +74,8 @@ class AppPolicy:
 
     def tier(self, exe: str) -> Tier:
         e = _norm(exe)
+        if not e:
+            return Tier.DENIED
         with self._lock:
             if e in ALWAYS_DENIED or e in self._cfg.denied_apps or e in self._session_denied:
                 return Tier.DENIED
@@ -76,10 +87,10 @@ class AppPolicy:
 
     def allow_once(self, exe: str) -> None:
         with self._lock:
-            self._once.add(_norm(exe))
+            self._once.add(_require(exe))
 
     def allow_always(self, exe: str) -> None:
-        e = _norm(exe)
+        e = _require(exe)
         with self._lock:
             self._cfg.allowed_apps.add(e)
             self._cfg.denied_apps.discard(e)
@@ -87,28 +98,33 @@ class AppPolicy:
             save_config(self._cfg, self._path)
 
     def deny(self, exe: str) -> None:
-        e = _norm(exe)
+        e = _require(exe)
         with self._lock:
             self._once.discard(e)
             self._session_denied.add(e)
 
     def check(self, action: str, window: WindowInfo | None,
               vks: list[int] | None = None) -> Decision:
+        if action not in KNOWN_ACTIONS:
+            return Decision(False, "unknown_action")
         if window is None:
-            if action in ("click", "scroll"):
-                return Decision(True)
+            # launch targets an exe, not a window: the server passes a
+            # synthetic WindowInfo for the app, so None is refused here.
+            if action not in ("click", "scroll"):
+                return Decision(False, "no_window")
         else:
             if window.elevated and not self_is_elevated():
                 return Decision(False, "elevated")
             t = self.tier(window.exe)
-            if t is Tier.DENIED or (
-                _window_class(window.hwnd).lower() in DENIED_WINDOW_CLASSES
-            ):
+            cls = _window_class(window.hwnd)
+            if t is Tier.DENIED or cls is None or cls.lower() in DENIED_WINDOW_CLASSES:
                 return Decision(False, "denied")
             if t is Tier.CLICK_ONLY and action in _CLICK_ONLY_BLOCKED:
                 return Decision(False, "click_only")
             if t is Tier.UNKNOWN:
                 return Decision(False, "needs_approval")
+        if action == "key" and not vks:
+            return Decision(False, "forbidden_keys")
         if vks and is_forbidden(vks):
             return Decision(False, "forbidden_keys")
         return Decision(True)

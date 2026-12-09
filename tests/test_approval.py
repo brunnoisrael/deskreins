@@ -36,3 +36,11 @@ def test_deny_answer_and_unknown_id(tmp_path):
     br.answer(rid, "deny")
     t.join()
     assert res == ["deny"] and pol.tier("x.exe") is Tier.DENIED
+
+
+def test_empty_exe_request_denied_without_publish(tmp_path):
+    bus = EventBus()
+    br = ApprovalBroker(bus, AppPolicy(Config(set(), set()), tmp_path / "c.toml"))
+    q = bus.subscribe()
+    assert br.request("", timeout_s=0.1) == "deny"
+    assert q.empty()

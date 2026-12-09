@@ -58,3 +58,44 @@ def test_allow_always_persists_and_deny(tmp_path):
     assert load_config(path).allowed_apps == {"b.exe"}
     p.deny("a.exe")
     assert p.tier("a.exe") is Tier.DENIED
+
+
+def test_unknown_action_refused(tmp_path):
+    p = AppPolicy(Config({"notepad.exe"}, set()), tmp_path / "c.toml")
+    assert p.check("explode", W("notepad.exe")).reason == "unknown_action"
+    assert p.check("explode", None).reason == "unknown_action"
+
+
+def test_no_window_only_click_scroll(tmp_path):
+    p = AppPolicy(Config(set(), set()), tmp_path / "c.toml")
+    for a in ("type", "key", "drag", "focus", "launch"):
+        assert p.check(a, None, [0x41]).reason == "no_window"
+
+
+def test_empty_exe_not_a_grant(tmp_path):
+    import pytest
+    path = tmp_path / "c.toml"
+    p = AppPolicy(Config(set(), set()), path)
+    assert p.tier("") is Tier.DENIED and p.tier("C:/") is Tier.DENIED
+    for fn in (p.allow_once, p.allow_always, p.deny):
+        with pytest.raises(ValueError):
+            fn("")
+    assert not path.exists()
+
+
+def test_class_lookup_failure_denied(monkeypatch, tmp_path):
+    p = AppPolicy(Config({"explorer.exe"}, set()), tmp_path / "c.toml")
+    monkeypatch.setattr(policy_mod, "_window_class", lambda hwnd: None if hwnd else "")
+    assert p.check("click", W("explorer.exe", hwnd=5)).reason == "denied"
+    assert p.check("click", W("explorer.exe", hwnd=0)).ok
+
+
+def test_win32_class_failure_returns_none(monkeypatch):
+    assert policy_mod._window_class(0) == ""
+    assert policy_mod._window_class(0x7FFFFFF1) is None  # invalid hwnd
+
+
+def test_key_requires_vks(tmp_path):
+    p = AppPolicy(Config({"notepad.exe"}, set()), tmp_path / "c.toml")
+    assert p.check("key", W("notepad.exe")).reason == "forbidden_keys"
+    assert p.check("key", W("notepad.exe"), []).reason == "forbidden_keys"
