@@ -1,0 +1,55 @@
+"""User configuration stored in the openagi-desktop folder under APPDATA (config.toml)."""
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+
+import tomli_w
+
+
+@dataclass
+class Config:
+    allowed_apps: set[str] = field(default_factory=set)
+    denied_apps: set[str] = field(default_factory=set)
+    stop_hotkey: str = "ctrl+alt+pause"
+    bubble_corner: str = "bottom-right"
+    bubble_opacity: float = 0.82
+    max_image_edge: int = 1568
+    screenshot_to_file: bool = False
+    log_level: str = "info"
+
+    def __post_init__(self) -> None:
+        self.allowed_apps = {a.lower() for a in self.allowed_apps}
+        self.denied_apps = {a.lower() for a in self.denied_apps}
+
+
+def config_dir() -> Path:
+    base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    return Path(base) / "openagi-desktop"
+
+
+def _default_path() -> Path:
+    return config_dir() / "config.toml"
+
+
+def load_config(path: Path | None = None) -> Config:
+    p = path or _default_path()
+    if not p.exists():
+        return Config()
+    with open(p, "rb") as f:
+        raw = tomllib.load(f)
+    known = {f.name for f in fields(Config)}
+    return Config(**{k: v for k, v in raw.items() if k in known})
+
+
+def save_config(cfg: Config, path: Path | None = None) -> None:
+    p = path or _default_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    data = {
+        f.name: (sorted(v) if isinstance(v := getattr(cfg, f.name), set) else v)
+        for f in fields(Config)
+    }
+    with open(p, "wb") as f:
+        tomli_w.dump(data, f)
