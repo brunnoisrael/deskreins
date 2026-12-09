@@ -135,3 +135,102 @@ def test_gate_unblocks_on_resume_from_other_thread(monkeypatch):
     assert c.gate(timeout_s=0.1) is RunState.STOPPED  # gate does not wait on STOPPED
     time.sleep(0.2)
     assert c.gate(timeout_s=0.1) is RunState.RUNNING
+
+
+# --- review fixes -----------------------------------------------------------
+
+def test_stop_survives_release_all_failure(monkeypatch):
+    def boom():
+        raise OSError("sendinput failed")
+    monkeypatch.setattr(control_mod, "release_all", boom)
+    bus = EventBus()
+    q = bus.subscribe()
+    c = ControlState(bus)
+    c.stop()
+    assert c.state is RunState.STOPPED
+    assert [e.data["run"] for e in _kinds(q)] == ["stopped"]
+
+
+def test_hotkey_stop_does_not_run_release_on_calling_thread(monkeypatch):
+    seen = []
+    done = threading.Event()
+
+    def rel():
+        seen.append(threading.current_thread())
+        done.set()
+    monkeypatch.setattr(control_mod, "release_all", rel)
+    c = ControlState(EventBus())
+    c.on_hotkey()
+    assert c.state is RunState.STOPPED
+    assert done.wait(2) and seen[0] is not threading.current_thread()
+
+
+def test_hotkey_registrations_ctrl_pause_adds_cancel():
+    regs = control_mod.hotkey_registrations("ctrl+alt+pause")
+    mods = control_mod.MOD_CONTROL | control_mod.MOD_ALT
+    assert regs == [(mods, 0x13), (mods, 0x03)]
+    assert control_mod.hotkey_registrations("alt+pause") == [(control_mod.MOD_ALT, 0x13)]
+    assert control_mod.hotkey_registrations("ctrl+alt+s") == [(mods, ord("S"))]
+
+
+def test_state_events_have_increasing_seq(monkeypatch):
+    monkeypatch.setattr(control_mod, "release_all", lambda: None)
+    bus = EventBus()
+    q = bus.subscribe()
+    c = ControlState(bus)
+    c.stop()
+    c.resume()
+    c.stop()
+    seqs = [e.data["seq"] for e in _kinds(q)]
+    assert seqs == sorted(seqs) and len(set(seqs)) == 3
+
+
+def test_auto_resume_publishes_without_reads():
+    bus = EventBus()
+    q = bus.subscribe()
+    c = ControlState(bus, resume_after_s=0.1)
+    with c.acting():
+        c.user_input()
+    assert q.get(timeout=1).data["run"] == "paused_user"
+    assert q.get(timeout=2).data["run"] == "running"
+
+
+def test_resume_cancels_timer(monkeypatch):
+    c = ControlState(EventBus(), resume_after_s=0.1)
+    with c.acting():
+        c.user_input()
+    c.resume()
+    assert c._timer is None
+
+
+def test_start_hooks_restarts_dead_thread(monkeypatch):
+    c = ControlState(EventBus())
+    spawned = []
+
+    def fake_spawn(regs, ready, err):
+        t = threading.Thread(target=lambda: None)
+        t.start()
+        t.join()  # immediately dead
+        spawned.append(regs)
+        ready.set()
+        return t
+    monkeypatch.setattr(c, "_spawn_hook_thread", fake_spawn)
+    c.start_hooks("ctrl+alt+pause")
+    assert c._hook_thread is not None and not c._hook_thread.is_alive()
+    c.start_hooks("ctrl+alt+pause")  # dead thread -> restarted, not skipped
+    assert len(spawned) == 2
+
+
+def test_start_hooks_raises_if_not_ready(monkeypatch):
+    import pytest
+    c = ControlState(EventBus())
+    monkeypatch.setattr(c, "_spawn_hook_thread",
+                        lambda regs, ready, err: threading.Thread(target=lambda: None))
+
+    class NeverReady(threading.Event):
+        def wait(self, timeout=None):
+            return False
+    monkeypatch.setattr(control_mod.threading, "Event", NeverReady)
+    with pytest.raises(RuntimeError):
+        c.start_hooks()
+    assert c._hook_thread is None

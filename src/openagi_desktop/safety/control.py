@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import enum
+import logging
 import threading
 import time
 from ctypes import wintypes
@@ -25,6 +26,9 @@ _MOD_FLAGS = {0x11: MOD_CONTROL, 0x12: MOD_ALT, 0x10: MOD_SHIFT}
 WH_KEYBOARD_LL, WH_MOUSE_LL = 13, 14
 WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
 _HOTKEY_ID = 0x0A61
+VK_CANCEL = 0x03
+VK_PAUSE = 0x13
+log = logging.getLogger(__name__)
 
 
 class RunState(enum.Enum):
@@ -44,6 +48,15 @@ def parse_hotkey(spec: str) -> tuple[int, int]:
     return mods, vks[-1]
 
 
+def hotkey_registrations(spec: str) -> list[tuple[int, int]]:
+    """RegisterHotKey (mods, vk) pairs. Ctrl+Pause is delivered as VK_CANCEL, so register both."""
+    mods, vk = parse_hotkey(spec)
+    regs = [(mods, vk)]
+    if vk == VK_PAUSE and mods & MOD_CONTROL:
+        regs.append((mods, VK_CANCEL))
+    return regs
+
+
 class ControlState:
     def __init__(self, bus: EventBus, resume_after_s: float = 3.0, clock=time.monotonic) -> None:
         self._bus = bus
@@ -55,37 +68,75 @@ class ControlState:
         self._acting = 0
         self._hook_thread: threading.Thread | None = None
         self._hook_tid = 0
+        self._seq = 0
+        self._timer: threading.Timer | None = None
 
     # -- state ---------------------------------------------------------------
+    def _publish_locked(self) -> None:
+        """Publish the current state. Caller holds self._cond so events stay ordered by seq."""
+        self._seq += 1
+        self._bus.publish("state", run=self._state.value, seq=self._seq)
+
+    def _cancel_timer_locked(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+
+    def _arm_timer_locked(self, delay: float) -> None:
+        self._cancel_timer_locked()
+        t = threading.Timer(max(delay, 0.0) + 0.01, self._on_timer)
+        t.daemon = True
+        self._timer = t
+        t.start()
+
+    def _on_timer(self) -> None:
+        with self._cond:
+            self._timer = None
+            if self._state is not RunState.PAUSED_USER:
+                return
+            left = self._resume_after - (self._clock() - self._last_input)
+            if left > 0:
+                self._arm_timer_locked(left)
+                return
+            self._state = RunState.RUNNING
+            self._cond.notify_all()
+            self._publish_locked()
+
     def _maybe_resume_locked(self) -> bool:
         if (self._state is RunState.PAUSED_USER
                 and self._clock() - self._last_input >= self._resume_after):
             self._state = RunState.RUNNING
+            self._cancel_timer_locked()
+            self._publish_locked()
             return True
         return False
-
-    def _publish(self) -> None:
-        self._bus.publish("state", run=self._state.value)
 
     @property
     def state(self) -> RunState:
         with self._cond:
-            changed = self._maybe_resume_locked()
-            s = self._state
-            if changed:
+            if self._maybe_resume_locked():
                 self._cond.notify_all()
-        if changed:
-            self._publish()
-        return s
+            return self._state
 
-    def stop(self) -> None:
+    def stop(self, background: bool = False) -> None:
+        """Enter STOPPED and release held input. background=True (hook thread) only flips
+        state here and runs release_all on a worker so the LL hooks never block."""
         with self._cond:
             self._state = RunState.STOPPED
+            self._cancel_timer_locked()
             self._cond.notify_all()
+            self._publish_locked()
+        if background:
+            threading.Thread(target=self._release, name="oad-stop-release", daemon=True).start()
+        else:
+            self._release()
+
+    @staticmethod
+    def _release() -> None:
         try:
             release_all()
-        finally:
-            self._publish()
+        except Exception:
+            log.exception("release_all failed while stopping")
 
     def resume(self) -> None:
         """User-initiated only: leaves STOPPED (or a takeover pause) immediately."""
@@ -93,12 +144,12 @@ class ControlState:
             if self._state is RunState.RUNNING:
                 return
             self._state = RunState.RUNNING
+            self._cancel_timer_locked()
             self._cond.notify_all()
-        self._publish()
+            self._publish_locked()
 
     def user_input(self) -> None:
         """Physical input seen. Pauses if an action is in flight; extends an existing pause."""
-        publish = False
         with self._cond:
             if self._state is RunState.STOPPED:
                 return
@@ -106,11 +157,10 @@ class ControlState:
                 if not self._acting:
                     return
                 self._state = RunState.PAUSED_USER
-                publish = True
+                self._publish_locked()
             self._last_input = self._clock()
+            self._arm_timer_locked(self._resume_after)
             self._cond.notify_all()
-        if publish:
-            self._publish()
 
     @contextlib.contextmanager
     def acting(self):
@@ -140,7 +190,7 @@ class ControlState:
         if self.state is RunState.STOPPED:
             self.resume()
         else:
-            self.stop()
+            self.stop(background=True)  # runs on the hook thread: never block it
 
     def on_mouse_event(self, flags: int) -> None:
         if not flags & LLMHF_INJECTED:
@@ -153,27 +203,39 @@ class ControlState:
     def start_hooks(self, hotkey: str = "ctrl+alt+pause") -> None:
         """Start the message-loop thread owning the hotkey and both low-level hooks."""
         if self._hook_thread is not None:
-            return
-        mods, vk = parse_hotkey(hotkey)
+            if self._hook_thread.is_alive():
+                return
+            self._hook_thread = None  # died earlier: restart
+        regs = hotkey_registrations(hotkey)
         ready = threading.Event()
         err: list[str] = []
-        t = threading.Thread(target=self._hook_main, args=(mods, vk, ready, err),
-                             name="oad-control-hooks", daemon=True)
+        t = self._spawn_hook_thread(regs, ready, err)
         self._hook_thread = t
-        t.start()
-        ready.wait(5)
+        if not ready.wait(5):
+            self._hook_thread = None
+            raise RuntimeError("control hooks did not start within 5 s")
         if err:
             self._hook_thread = None
             raise OSError(err[0])
+
+    def _spawn_hook_thread(self, regs, ready: threading.Event, err: list[str]) -> threading.Thread:
+        t = threading.Thread(target=self._hook_main, args=(regs, ready, err),
+                             name="oad-control-hooks", daemon=True)
+        t.start()
+        return t
 
     def stop_hooks(self) -> None:
         t, self._hook_thread = self._hook_thread, None
         if t is None:
             return
-        ctypes.windll.user32.PostThreadMessageW(self._hook_tid, WM_QUIT, 0, 0)
+        if t.is_alive() and not ctypes.windll.user32.PostThreadMessageW(
+                self._hook_tid, WM_QUIT, 0, 0):
+            log.warning("PostThreadMessageW(WM_QUIT) failed: %s", ctypes.get_last_error())
         t.join(timeout=3)
+        if t.is_alive():
+            log.warning("control hook thread did not exit within 3 s")
 
-    def _hook_main(self, mods: int, vk: int, ready: threading.Event, err: list[str]) -> None:
+    def _hook_main(self, regs, ready: threading.Event, err: list[str]) -> None:
         u32 = ctypes.WinDLL("user32", use_last_error=True)
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         LRESULT = ctypes.c_ssize_t
@@ -189,22 +251,33 @@ class ControlState:
         hooks: list = []
 
         def mouse_proc(n, wp, lp):
-            if n >= 0:
-                self.on_mouse_event(ctypes.cast(lp, ctypes.POINTER(ctypes.c_uint32))[3])
+            try:
+                if n >= 0:
+                    self.on_mouse_event(ctypes.cast(lp, ctypes.POINTER(ctypes.c_uint32))[3])
+            except Exception:
+                log.exception("mouse hook handler failed")
             return u32.CallNextHookEx(None, n, wp, lp)
 
         def key_proc(n, wp, lp):
-            if n >= 0:
-                self.on_key_event(ctypes.cast(lp, ctypes.POINTER(ctypes.c_uint32))[2])
+            try:
+                if n >= 0:
+                    self.on_key_event(ctypes.cast(lp, ctypes.POINTER(ctypes.c_uint32))[2])
+            except Exception:
+                log.exception("key hook handler failed")
             return u32.CallNextHookEx(None, n, wp, lp)
 
         mp, kp = HOOKPROC(mouse_proc), HOOKPROC(key_proc)  # keep refs alive
-        registered = False
+        registered: list[int] = []
         try:
-            if not u32.RegisterHotKey(None, _HOTKEY_ID, mods | MOD_NOREPEAT, vk):
-                err.append("RegisterHotKey failed (hotkey already in use?)")
-                return
-            registered = True
+            for i, (mods, vk) in enumerate(regs):
+                hid = _HOTKEY_ID + i
+                if u32.RegisterHotKey(None, hid, mods | MOD_NOREPEAT, vk):
+                    registered.append(hid)
+                elif i == 0:
+                    err.append("RegisterHotKey failed (hotkey already in use?)")
+                    return
+                else:
+                    log.warning("secondary hotkey registration failed (vk=%#x)", vk)
             hinst = k32.GetModuleHandleW(None)
             for kind, proc in ((WH_MOUSE_LL, mp), (WH_KEYBOARD_LL, kp)):
                 h = u32.SetWindowsHookExW(kind, proc, hinst, 0)
@@ -215,11 +288,14 @@ class ControlState:
             ready.set()
             msg = wintypes.MSG()
             while u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == WM_HOTKEY and msg.wParam == _HOTKEY_ID:
-                    self.on_hotkey()
+                try:
+                    if msg.message == WM_HOTKEY and msg.wParam in registered:
+                        self.on_hotkey()
+                except Exception:
+                    log.exception("hotkey handler failed")
         finally:
             for h in hooks:
                 u32.UnhookWindowsHookEx(h)
-            if registered:
-                u32.UnregisterHotKey(None, _HOTKEY_ID)
+            for hid in registered:
+                u32.UnregisterHotKey(None, hid)
             ready.set()
