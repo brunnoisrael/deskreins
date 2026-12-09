@@ -18,6 +18,11 @@ class Monitor:
     rect: Rect  # physical l, t, r, b
     scale: float
     primary: bool
+    work_rect: Rect | None = None
+
+    def __post_init__(self) -> None:
+        if self.work_rect is None:
+            object.__setattr__(self, "work_rect", self.rect)
 
 
 @dataclass(frozen=True)
@@ -62,7 +67,7 @@ def list_monitors() -> list[Monitor]:
     enable_dpi_awareness()
     user32 = ctypes.windll.user32
     shcore = ctypes.windll.shcore
-    found: list[tuple[Rect, float, bool]] = []
+    found: list[tuple[Rect, Rect, float, bool]] = []
 
     proc_t = ctypes.WINFUNCTYPE(
         wintypes.BOOL, wintypes.HANDLE, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM
@@ -73,23 +78,27 @@ def list_monitors() -> list[Monitor]:
         info.cbSize = ctypes.sizeof(_MONITORINFO)
         user32.GetMonitorInfoW(hmon, ctypes.byref(info))
         r = info.rcMonitor
+        w = info.rcWork
         dx, dy = ctypes.c_uint(96), ctypes.c_uint(96)
         try:
             if shcore.GetDpiForMonitor(hmon, _MDT_EFFECTIVE_DPI, ctypes.byref(dx), ctypes.byref(dy)) != 0:
                 dx.value = 96
         except OSError:
             dx.value = 96
-        found.append(
-            ((r.left, r.top, r.right, r.bottom), dx.value / 96.0, bool(info.dwFlags & _MONITORINFOF_PRIMARY))
-        )
+        found.append((
+            (r.left, r.top, r.right, r.bottom),
+            (w.left, w.top, w.right, w.bottom),
+            dx.value / 96.0,
+            bool(info.dwFlags & _MONITORINFOF_PRIMARY),
+        ))
         return True
 
     user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.c_void_p, proc_t, wintypes.LPARAM]
     user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MONITORINFO)]
     user32.EnumDisplayMonitors(None, None, proc_t(_cb), 0)
     # Primary first, then by position, for stable indices.
-    found.sort(key=lambda m: (not m[2], m[0][1], m[0][0]))
-    return [Monitor(i, rect, scale, primary) for i, (rect, scale, primary) in enumerate(found)]
+    found.sort(key=lambda m: (not m[3], m[0][1], m[0][0]))
+    return [Monitor(i, rect, scale, primary, work) for i, (rect, work, scale, primary) in enumerate(found)]
 
 
 def virtual_rect(monitors: list[Monitor]) -> Rect:
