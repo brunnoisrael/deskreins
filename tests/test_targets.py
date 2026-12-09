@@ -74,3 +74,27 @@ def test_no_observation():
     with pytest.raises(TargetError) as ei:
         resolve({"x": 1, "y": 1}, ObservationStore())
     assert ei.value.code == "no_observation"
+
+
+def test_gen_assigned_monotonic_and_expected_gen(monkeypatch):
+    st, w, e = _setup(monkeypatch)
+    g1 = st.last().gen
+    st.set(Observation(ScreenMap((0, 0), 1.0, (800, 600)), {3: e}, w, 1))
+    g2 = st.last().gen
+    assert g2 > g1
+    assert resolve(3, st, expected_gen=g2).point == (30, 20)
+    assert resolve(3, st).point == (30, 20)  # None -> latest
+    with pytest.raises(TargetError) as ei:
+        resolve(3, st, expected_gen=g1)
+    assert ei.value.code == "stale_target"
+
+
+def test_coordinate_bounds():
+    st = ObservationStore()
+    st.set(Observation(ScreenMap((0, 0), 1.0, (800, 600)), {}, None, 0))
+    assert resolve({"x": 799, "y": 599}, st).point == (799, 599)
+    for bad in ({"x": -1, "y": 0}, {"x": 800, "y": 0}, {"x": 0, "y": 600},
+                {"x": float("nan"), "y": 0}, {"x": 0, "y": float("inf")}):
+        with pytest.raises(TargetError) as ei:
+            resolve(bad, st)
+        assert ei.value.code == "bad_target"

@@ -1,6 +1,7 @@
 """Resolve model-supplied targets (element ids / image coords) to physical points."""
 from __future__ import annotations
 
+import math
 import re
 import threading
 from dataclasses import dataclass
@@ -28,16 +29,21 @@ class Observation:
     elements: dict[int, Element]
     window: WindowInfo | None
     taken_at: float
+    gen: int = 0  # assigned by ObservationStore.set, monotonically increasing
 
 
 class ObservationStore:
     def __init__(self) -> None:
         self._obs: Observation | None = None
         self._lock = threading.Lock()
+        self._gen = 0
 
-    def set(self, obs: Observation) -> None:
+    def set(self, obs: Observation) -> int:
         with self._lock:
+            self._gen += 1
+            obs.gen = self._gen
             self._obs = obs
+            return self._gen
 
     def last(self) -> Observation | None:
         with self._lock:
@@ -77,15 +83,21 @@ def _check_fresh(e: Element, win: WindowInfo | None) -> None:
         raise _stale("element is covered by another window; observe again")
 
 
-def resolve(target: int | dict | str, store: ObservationStore) -> Resolved:
+def resolve(target: int | dict | str, store: ObservationStore,
+            expected_gen: int | None = None) -> Resolved:
     obs = store.last()
     if obs is None:
         raise TargetError("no_observation", "no observation yet; call observe/screenshot first")
+    if expected_gen is not None and expected_gen != obs.gen:
+        raise _stale("observation is outdated; observe again")
     if isinstance(target, dict):
         x, y = target.get("x"), target.get("y")
         ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y))
-        if not ok:
-            raise TargetError("bad_target", "coordinate target needs numeric x and y")
+        if not ok or not (math.isfinite(x) and math.isfinite(y)):
+            raise TargetError("bad_target", "coordinate target needs finite numeric x and y")
+        w, h = obs.shot_map.size
+        if not (0 <= x < w and 0 <= y < h):
+            raise TargetError("bad_target", f"coordinate ({x}, {y}) outside screenshot {w}x{h}")
         return Resolved(obs.shot_map.to_physical(x, y), None, obs.window)
     eid: int | None = None
     if isinstance(target, int) and not isinstance(target, bool):
