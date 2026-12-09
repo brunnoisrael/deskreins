@@ -4,7 +4,7 @@ from __future__ import annotations
 from PIL import Image, ImageDraw, ImageFont
 
 from .capture import ScreenMap
-from .uia import Element
+from .uia import Element, center_in_image
 
 _COLOR = (255, 0, 80)
 
@@ -15,6 +15,8 @@ def annotate(image: Image.Image, elements: list[Element], shot_map: ScreenMap) -
     font = ImageFont.load_default()
     w, h = out.size
     for e in elements:
+        if center_in_image(e, shot_map) is None:
+            continue
         x0, y0 = shot_map.to_image(e.rect[0], e.rect[1])
         x1, y1 = shot_map.to_image(e.rect[2], e.rect[3])
         x0, x1 = max(0, x0), min(w - 1, x1)

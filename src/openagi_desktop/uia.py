@@ -1,6 +1,7 @@
 """UI Automation snapshot of a window: numbered elements, text summary."""
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass
 
@@ -9,6 +10,8 @@ from .dpi import enable_dpi_awareness
 from .windows import WindowInfo
 
 Rect = tuple[int, int, int, int]
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -30,15 +33,57 @@ _ROLES = {
     50023: "Tree", 50024: "TreeItem", 50028: "DataGrid", 50029: "DataItem",
     50030: "Document", 50031: "SplitButton", 50035: "HeaderItem",
 }
-# Pane/Group/Custom/etc. are structural; only kept when they expose a pattern (see _keep).
+# Names for every other UIA control type; used for elements kept because they expose a pattern
+# (e.g. clickable Custom/Pane in Electron UIs) or are named ScrollBar/Menu/ToolBar/Image.
+_OTHER_TYPES = {
+    50001: "Calendar", 50006: "Image", 50009: "Menu", 50010: "MenuBar", 50012: "ProgressBar",
+    50014: "ScrollBar", 50017: "StatusBar", 50021: "ToolBar", 50022: "ToolTip", 50025: "Custom",
+    50026: "Group", 50027: "Thumb", 50032: "Window", 50033: "Pane", 50034: "Header",
+    50036: "Table", 50037: "TitleBar", 50038: "Separator", 50039: "SemanticZoom",
+    50040: "AppBar",
+}
+_NAMED_ONLY = {"ScrollBar", "Menu", "ToolBar", "Image"}
 _PATTERN_PROPS = {
     30031: "invoke", 30041: "toggle", 30043: "value", 30036: "select",
     30028: "expand", 30034: "scroll",
 }
 _P_NAME, _P_TYPE, _P_RECT, _P_OFF, _P_ENABLED, _P_PWD = 30005, 30003, 30001, 30022, 30010, 30019
+_MAX_NAME = 80
 
 
-def _walk(window: WindowInfo, max_elements: int, out: list, stop: threading.Event) -> None:
+def classify(control_type: int, name: str, patterns: frozenset) -> str | None:
+    """Role to report for an element, or None to drop it."""
+    role = _ROLES.get(control_type)
+    if role:
+        return role
+    other = _OTHER_TYPES.get(control_type, f"Control{control_type}")
+    if patterns:
+        return other
+    if other in _NAMED_ONLY and name.strip():
+        return other
+    return None
+
+
+_warm_lock = threading.Lock()
+_warm_done = False
+
+
+def _warm_up() -> None:
+    """Generate/load the comtypes UIA module once (can take seconds on a fresh install)."""
+    global _warm_done
+    with _warm_lock:
+        if _warm_done:
+            return
+        import comtypes.client
+
+        comtypes.client.GetModule("UIAutomationCore.dll")
+        from comtypes.gen import UIAutomationClient  # noqa: F401
+
+        _warm_done = True
+
+
+def _walk(window: WindowInfo, max_elements: int, out: list, stop: threading.Event,
+          state: dict) -> None:
     import comtypes
     import comtypes.client
 
@@ -49,7 +94,6 @@ def _walk(window: WindowInfo, max_elements: int, out: list, stop: threading.Even
     except OSError:
         pass  # thread already has an apartment (RPC_E_CHANGED_MODE); use it
     try:
-        comtypes.client.GetModule("UIAutomationCore.dll")
         from comtypes.gen import UIAutomationClient as uc
 
         ua = comtypes.client.CreateObject(uc.CUIAutomation8, interface=uc.IUIAutomation)
@@ -60,7 +104,13 @@ def _walk(window: WindowInfo, max_elements: int, out: list, stop: threading.Even
         root = ua.ElementFromHandleBuildCache(window.hwnd, req)
         stack = [root]
         budget = 5000
-        while stack and not stop.is_set() and len(out) < max_elements and budget > 0:
+        while stack and not stop.is_set():
+            if len(out) >= max_elements:
+                state["partial"] = "max_elements"
+                break
+            if budget <= 0:
+                state["partial"] = "budget"
+                break
             el = stack.pop()
             budget -= 1
             if el is not root:
@@ -74,10 +124,11 @@ def _walk(window: WindowInfo, max_elements: int, out: list, stop: threading.Even
                     kids.append(child)
                     child = walker.GetNextSiblingElementBuildCache(child, req)
             except Exception:
-                pass
+                log.debug("UIA child enumeration failed", exc_info=True)
             stack.extend(reversed(kids))
     except Exception:
-        pass
+        log.warning("UIA walk failed for hwnd %s", window.hwnd, exc_info=True)
+        state["partial"] = "error"
     finally:
         if inited:
             try:
@@ -90,7 +141,6 @@ def _read(el, hwnd: int):
     try:
         if el.GetCachedPropertyValue(_P_OFF):
             return None
-        role = _ROLES.get(int(el.GetCachedPropertyValue(_P_TYPE)))
         name = el.GetCachedPropertyValue(_P_NAME) or ""
         rc = el.CachedBoundingRectangle
         l, t, rr, b = int(rc.left), int(rc.top), int(rc.right), int(rc.bottom)
@@ -98,33 +148,71 @@ def _read(el, hwnd: int):
             return None
         pats = frozenset(n for pid, n in _PATTERN_PROPS.items()
                          if el.GetCachedPropertyValue(pid) is True)
+        role = classify(int(el.GetCachedPropertyValue(_P_TYPE)), name, pats)
         if role is None:
             return None
         return (name, role, (l, t, rr, b), pats,
                 bool(el.GetCachedPropertyValue(_P_PWD)),
                 bool(el.GetCachedPropertyValue(_P_ENABLED)), hwnd)
     except Exception:
+        log.debug("UIA element read failed", exc_info=True)
         return None
 
 
-def snapshot(window: WindowInfo, max_elements: int = 300, timeout_s: float = 2.0) -> list[Element]:
+class Snapshot(list):
+    """list[Element] plus `partial`: None, or "timeout"/"max_elements"/"budget"/"error"."""
+
+    partial: str | None = None
+
+
+def snapshot(window: WindowInfo, max_elements: int = 300, timeout_s: float = 2.0) -> Snapshot:
     enable_dpi_awareness()
+    try:
+        _warm_up()  # outside the timeout budget
+    except Exception:
+        log.warning("UIA warm-up failed", exc_info=True)
+        res = Snapshot()
+        res.partial = "error"
+        return res
     raw: list = []
+    state: dict = {}
     stop = threading.Event()
-    th = threading.Thread(target=_walk, args=(window, max_elements, raw, stop), daemon=True)
+    th = threading.Thread(target=_walk, args=(window, max_elements, raw, stop, state), daemon=True)
     th.start()
     th.join(timeout_s)
+    timed_out = th.is_alive()
     stop.set()
     items = sorted(list(raw), key=lambda x: (x[2][1], x[2][0]))[:max_elements]
-    return [Element(i, *it) for i, it in enumerate(items, 1)]
+    res = Snapshot(Element(i, *it) for i, it in enumerate(items, 1))
+    res.partial = "timeout" if timed_out else state.get("partial")
+    return res
 
 
-def summarize(elements: list[Element], window: WindowInfo, shot_map: ScreenMap) -> str:
-    lines = [f'window: "{window.title}" ({window.exe})']
+def center_in_image(e: Element, shot_map: ScreenMap) -> tuple[int, int] | None:
+    """Image coords of the element center, or None when it falls outside the image."""
+    cx, cy = (e.rect[0] + e.rect[2]) // 2, (e.rect[1] + e.rect[3]) // 2
+    x, y = shot_map.to_image(cx, cy)
+    if 0 <= x < shot_map.size[0] and 0 <= y < shot_map.size[1]:
+        return x, y
+    return None
+
+
+def _clean_name(name: str) -> str:
+    name = " ".join(name.split()).replace('"', "'")
+    return name if len(name) <= _MAX_NAME else name[:_MAX_NAME - 1] + "\u2026"
+
+
+def summarize(elements: list[Element], window: WindowInfo, shot_map: ScreenMap,
+              partial: str | None = None) -> str:
+    lines = [f'window: "{_clean_name(window.title)}" ({window.exe})']
+    if partial:
+        lines.append(f"(partial: {partial})")
     for e in elements:
-        cx, cy = (e.rect[0] + e.rect[2]) // 2, (e.rect[1] + e.rect[3]) // 2
-        x, y = shot_map.to_image(cx, cy)
+        pos = center_in_image(e, shot_map)
+        if pos is None:
+            continue
         pats = ",".join(sorted(e.patterns))
         flags = "" if e.enabled else " disabled"
-        lines.append(f'[{e.id}] {e.role} "{e.name}" @({x},{y}) {{{pats}}}{flags}')
+        lines.append(f'[{e.id}] {e.role} "{_clean_name(e.name)}" @({pos[0]},{pos[1]}) '
+                     f'{{{pats}}}{flags}')
     return "\n".join(lines)
