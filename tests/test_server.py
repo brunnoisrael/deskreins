@@ -529,10 +529,34 @@ async def test_paste_keys_check_focused_password(app, deps):
     deps.focused_pwd = True
     assert (await call(app, "key", {"keys": "ctrl+v", "why": "x"})).startswith("blocked: password field")
     assert (await call(app, "key", {"keys": "shift+insert", "why": "x"})).startswith("blocked: password field")
+    assert (await call(app, "key", {"keys": "a", "why": "x"})).startswith("blocked: password field")
+    deps.focused_pwd = None
+    assert (await call(app, "key", {"keys": "a", "why": "x"})).startswith("blocked: password check failed")
     assert deps.inputs.calls == []
+    deps.focused_pwd = False
     deps.pwd_checks.clear()
     assert (await call(app, "key", {"keys": "ctrl+s", "why": "x"})).startswith("ok")
-    assert deps.pwd_checks == []
+    assert deps.pwd_checks == ["focused"]
+
+
+async def test_targeted_type_rechecks_focused_password_after_click(app, deps):
+    await call(app, "observe", {})
+    orig_click = deps.inputs.click
+
+    def click_focuses_pwd(x, y, button, count):
+        orig_click(x, y, button, count)
+        deps.focused_pwd = True
+
+    deps.inputs.click = click_focuses_pwd
+    r = await call(app, "type", {"text": "secret", "target": {"x": 60, "y": 20}, "why": "x"})
+    assert r.startswith("blocked: password field")
+    assert [c[0] for c in deps.inputs.calls] == ["click"]  # type_text was NOT called
+
+    deps.inputs.calls.clear()
+    deps.inputs.click = lambda x, y, b, c: (orig_click(x, y, b, c), setattr(deps, "focused_pwd", None))
+    r2 = await call(app, "type", {"text": "secret", "target": 2, "why": "x"})
+    assert r2.startswith("blocked: password check failed")
+    assert [c[0] for c in deps.inputs.calls] == ["click"]
 
 
 async def test_right_click_blocked_in_click_only(app, deps):
@@ -557,7 +581,28 @@ async def test_launch_only_app_names(app, deps):
     r = await call(app, "launch", {"app": "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
                                    "why": "x"})
     assert r.startswith("ok"), r
-    assert deps.wins.launched == ["notepad", "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"]
+    assert deps.wins.launched == ["notepad.exe", "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"]
+
+
+async def test_stop_control_rechecked_after_approval(app, deps, bus_q):
+    deps.wins.at = UNKNOWN
+    await call(app, "observe", {})
+
+    def approve_and_drop_hooks():
+        while True:
+            ev = bus_q.get(timeout=2)
+            if ev.kind == "approval_request":
+                deps.stop_ok = False
+                deps.broker.answer(ev.data["request_id"], "once")
+                return
+
+    import threading
+    t = threading.Thread(target=approve_and_drop_hooks, daemon=True)
+    t.start()
+    r = await call(app, "click", {"target": {"x": 5, "y": 5}, "why": "x"})
+    t.join(timeout=2)
+    assert r.startswith("blocked: no stop control")
+    assert deps.inputs.calls == []
 
 
 async def test_no_stop_control_blocks_actions_not_reads(app, deps):

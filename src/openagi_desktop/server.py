@@ -32,7 +32,7 @@ from .annotate import annotate
 from .config import Config, config_dir, load_config
 from .dpi import enable_dpi_awareness
 from .events import EventBus
-from .keys import VK_CONTROL, VK_INSERT, VK_SHIFT, is_forbidden, parse_keys
+from .keys import is_forbidden, parse_keys
 from .safety.approval import ApprovalBroker
 from .safety.control import ControlState, RunState
 from .safety.lease import InputLease
@@ -108,7 +108,6 @@ def _clean(s: str, n: int = 60) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
-_PASTE_COMBOS = (frozenset({VK_CONTROL, ord("V")}), frozenset({VK_SHIFT, VK_INSERT}))
 _STALE_WINDOW = "stale_target: window changed; observe again"
 _PWD_BLOCKED = "blocked: password field (the user must type passwords)"
 _APPSFOLDER_RE = re.compile(r"shell:appsfolder\\([^\\/:]+)", re.IGNORECASE)
@@ -118,17 +117,18 @@ def _hwnd(w: WindowInfo | None) -> int | None:
     return w.hwnd if w is not None else None
 
 
-def _launch_exe(app: str) -> str | None:
-    """Policy name for a launchable app, or None unless `app` is a bare app name or a
-    shell:AppsFolder\\<id>. Paths, UNC shares, drive letters, URLs, other shell: verbs refused."""
+def _launch_parts(app: str) -> tuple[str, str] | None:
+    """Return (policy_exe, launch_arg) for a bare app name or shell:AppsFolder\\<id>.
+    Paths, UNC shares, drive letters, URLs, other shell: verbs are refused (None)."""
     a = (app or "").strip()
     m = _APPSFOLDER_RE.fullmatch(a)
     if m:
-        return m.group(1).lower()
+        return m.group(1).lower(), a
     if not a or any(ch in a for ch in "\\/:") or a.startswith(".") or not a.isprintable():
         return None
     name = a.lower()
-    return name if "." in name else name + ".exe"
+    exe = name if "." in name else name + ".exe"
+    return exe, exe
 
 
 class _Server:
@@ -376,6 +376,9 @@ class _Server:
         30 s), publish action_started, run under control.acting()."""
         self._take_lease()
         self._check_gate()  # approval may have taken a while: re-check stop
+        if not self.d.stop_control_available():
+            raise _Refused("blocked: no stop control (the stop hotkey is unavailable), "
+                           "so actions are disabled; tell the user")
         if recheck is not None:
             recheck()
         self.d.bus.publish("action_started", tool=tool, point=point,
@@ -451,6 +454,8 @@ class _Server:
 
                 def act():
                     self.d.inputs.click(point[0], point[1], "left", 1)
+                    # Re-check focus after clicking in case the click moved focus into a password field.
+                    self._password_gate(self.d.focused_is_password())
                     self.d.inputs.type_text(text)
                 self._do("type", point, win, act, recheck=recheck)
                 return f"ok: typed {len(text)} chars into {self._desc(res)}"
@@ -476,12 +481,10 @@ class _Server:
                 raise _Refused(f"forbidden_keys: {keys!r} is never sent (Windows key / Ctrl+Esc)")
             win = self.d.wins.foreground()
             self._authorize("key", win, vks=vks)
-            pastes = any(combo <= frozenset(vks) for combo in _PASTE_COMBOS)
 
             def recheck() -> None:
                 self._same_foreground(win)
-                if pastes:
-                    self._password_gate(self.d.focused_is_password())
+                self._password_gate(self.d.focused_is_password())
             self._do("key", None, win, lambda: self.d.inputs.press(vks), recheck=recheck)
             return f"ok: pressed {keys} in {win.exe}"
         return self._act("key", why, {"keys": keys}, go)
@@ -553,13 +556,14 @@ class _Server:
     def launch(self, app: str, why: str, obs: int | None = None) -> str:
         def go() -> str:
             self._check_obs(obs)
-            exe = _launch_exe(app)
-            if not exe:
+            parts = _launch_parts(app)
+            if parts is None:
                 raise _Refused("blocked: launch accepts app names only")
+            exe, launch_arg = parts
             synthetic = WindowInfo(0, app, exe, 0, (0, 0, 0, 0), False, 0)
             self._authorize("launch", synthetic)
             try:
-                pid = self._do("launch", None, synthetic, lambda: self.d.wins.launch(app))
+                pid = self._do("launch", None, synthetic, lambda: self.d.wins.launch(launch_arg))
             except OSError as e:
                 raise _Refused(f"failed: cannot launch {app!r}: {e}") from None
             return f"ok: launched {app} (pid {pid or 'unknown'}); observe after it opens"
