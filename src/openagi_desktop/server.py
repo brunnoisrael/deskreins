@@ -667,6 +667,25 @@ class _Server:
             """Wait for the UI to settle (max 30 s), then observe again."""
             return await s._run(s.wait, seconds, why)
 
+        if os.environ.get("OPENAGI_TEST_TOOLS") == "1":
+            @tool(name="test_image")
+            async def test_image() -> list[TextContent | ImageContent]:
+                """Return a synthetic 640x200 PNG with a random code word (test harness only)."""
+                import random
+                from PIL import ImageDraw
+
+                word = random.choice(["ZEBRA", "QUARTZ", "MANGO", "COBALT"]) + str(random.randint(100, 999))
+                print(f"TEST_IMAGE_WORD={word}", file=sys.stderr, flush=True)
+                im = PILImage.new("RGB", (640, 200), "white")
+                ImageDraw.Draw(im).text((40, 80), word, fill="black", font_size=64)
+                buf = io.BytesIO()
+                im.save(buf, "PNG")
+                return [
+                    ImageContent(type="image", data=base64.b64encode(buf.getvalue()).decode("ascii"),
+                                 mimeType="image/png"),
+                    _text("ok: test_image"),
+                ]
+
 
 def build_app(deps: Deps) -> FastMCP:
     srv = _Server(deps)

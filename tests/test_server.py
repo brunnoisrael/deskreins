@@ -605,6 +605,23 @@ async def test_stop_control_rechecked_after_approval(app, deps, bus_q):
     assert deps.inputs.calls == []
 
 
+async def test_test_image_env_gated(deps, monkeypatch, capsys):
+    monkeypatch.delenv("OPENAGI_TEST_TOOLS", raising=False)
+    app_no = build_app(deps)
+    tools_no = {t.name for t in await app_no.list_tools()}
+    assert "test_image" not in tools_no
+
+    monkeypatch.setenv("OPENAGI_TEST_TOOLS", "1")
+    app_yes = build_app(deps)
+    tools_yes = {t.name for t in await app_yes.list_tools()}
+    assert "test_image" in tools_yes
+    res = _content(await app_yes.call_tool("test_image", {}))
+    imgs = [c for c in res if c.type == "image"]
+    assert len(imgs) == 1 and imgs[0].mimeType == "image/png"
+    err = capsys.readouterr().err
+    assert "TEST_IMAGE_WORD=" in err
+
+
 async def test_no_stop_control_blocks_actions_not_reads(app, deps):
     deps.stop_ok = False
     await call(app, "observe", {})
