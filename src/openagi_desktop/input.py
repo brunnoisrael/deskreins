@@ -1,14 +1,21 @@
-"""Mouse/keyboard injection via SendInput. `_send` is the single seam to the OS."""
+"""Mouse/keyboard injection via SendInput. `_send` is the single seam to the OS.
+
+Cleanup limits: `release_all` runs on `atexit` and on stop, but a hard kill
+(TerminateProcess) skips atexit and cannot be cleaned up by the dying process.
+The mitigation is `release_stale()`, which the server calls at start: it sends
+key-up/button-up for modifiers and mouse buttons that the OS still reports as down.
+"""
 from __future__ import annotations
 
 import atexit
 import ctypes
+import threading
 import time
 from ctypes import wintypes
 
 from .capture import list_monitors, virtual_rect
 from .dpi import enable_dpi_awareness
-from .keys import VK_RETURN
+from .keys import VK_CONTROL, VK_LWIN, VK_MENU, VK_SHIFT, VK_RETURN, VK_RWIN, is_forbidden
 
 INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
 KEYEVENTF_EXTENDEDKEY = 0x0001
@@ -61,6 +68,7 @@ class INPUT(ctypes.Structure):
 
 # Keys / buttons pressed by this module and not yet released. Ints are VKs, strs are buttons.
 _pressed: set = set()
+_lock = threading.RLock()  # guards _pressed and compound actions
 
 
 def _send(events: list[INPUT]) -> None:
@@ -87,14 +95,28 @@ def _is_keyup(ev: INPUT, vk: int) -> bool:
     )
 
 
+def _track_down(item, event: INPUT) -> None:
+    with _lock:
+        _pressed.add(item)  # tracked before sending: a partial failure must still be releasable
+        try:
+            _send([event])
+        except BaseException:
+            _pressed.discard(item)
+            raise
+
+
+def _track_up(item, event: INPUT) -> None:
+    with _lock:
+        _send([event])  # on failure the item stays tracked for a retry
+        _pressed.discard(item)
+
+
 def _down_key(vk: int) -> None:
-    _pressed.add(vk)
-    _send([_key_event(vk, False)])
+    _track_down(vk, _key_event(vk, False))
 
 
 def _up_key(vk: int) -> None:
-    _send([_key_event(vk, True)])
-    _pressed.discard(vk)
+    _track_up(vk, _key_event(vk, True))
 
 
 def _mouse_event(flags: int, dx: int = 0, dy: int = 0, data: int = 0) -> INPUT:
@@ -129,41 +151,46 @@ def move(px: int, py: int) -> None:
 
 
 def _button_down(button: str) -> None:
-    _pressed.add(button)
-    _send([_mouse_event(_BUTTONS[button][0])])
+    _track_down(button, _mouse_event(_BUTTONS[button][0]))
 
 
 def _button_up(button: str) -> None:
-    _send([_mouse_event(_BUTTONS[button][1])])
-    _pressed.discard(button)
+    _track_up(button, _mouse_event(_BUTTONS[button][1]))
 
 
 def click(px: int, py: int, button: str = "left", count: int = 1) -> None:
     if button not in _BUTTONS:
         raise ValueError(f"unknown button: {button!r}")
-    move(px, py)
-    for _ in range(count):
-        _button_down(button)
-        _button_up(button)
-        time.sleep(0.03)
+    with _lock:
+        move(px, py)
+        for _ in range(count):
+            _button_down(button)
+            _button_up(button)
+            time.sleep(0.03)
 
 
 def drag(p1: tuple[int, int], p2: tuple[int, int], steps: int = 12) -> None:
-    move(*p1)
-    time.sleep(0.05)
-    _button_down("left")
-    try:
-        for i in range(1, steps + 1):
-            x = p1[0] + round((p2[0] - p1[0]) * i / steps)
-            y = p1[1] + round((p2[1] - p1[1]) * i / steps)
-            move(x, y)
-            time.sleep(0.01)
+    with _lock:
+        move(*p1)
         time.sleep(0.05)
-    finally:
-        _button_up("left")
+        _button_down("left")
+        try:
+            for i in range(1, steps + 1):
+                x = p1[0] + round((p2[0] - p1[0]) * i / steps)
+                y = p1[1] + round((p2[1] - p1[1]) * i / steps)
+                move(x, y)
+                time.sleep(0.01)
+            time.sleep(0.05)
+        finally:
+            _button_up("left")
 
 
 def scroll(px: int, py: int, direction: str, amount: int) -> None:
+    with _lock:
+        _scroll(px, py, direction, amount)
+
+
+def _scroll(px: int, py: int, direction: str, amount: int) -> None:
     move(px, py)
     if direction in ("up", "down"):
         delta = WHEEL_DELTA * amount * (1 if direction == "up" else -1)
@@ -176,13 +203,29 @@ def scroll(px: int, py: int, direction: str, amount: int) -> None:
 
 
 def press(vks: list[int]) -> None:
-    """Press keys in order, release in reverse. Always releases what it pressed."""
-    try:
-        for vk in vks:
-            _down_key(vk)
-    finally:
-        for vk in reversed(vks):
-            _up_key(vk)
+    """Press keys in order, release in reverse.
+
+    Refuses forbidden combos before sending anything. Releases exactly the keys it
+    pressed, continuing past failures; re-raises the first error.
+    """
+    if is_forbidden(vks):
+        raise ValueError(f"forbidden key combo: {vks}")
+    errors: list[BaseException] = []
+    with _lock:
+        pressed_here: list[int] = []
+        try:
+            for vk in vks:
+                _down_key(vk)
+                pressed_here.append(vk)
+        except Exception as e:
+            errors.append(e)
+        for vk in reversed(pressed_here):
+            try:
+                _up_key(vk)
+            except Exception as e:
+                errors.append(e)
+    if errors:
+        raise errors[0]
 
 
 def unicode_events(text: str) -> list[INPUT]:
@@ -206,16 +249,55 @@ def type_text(text: str) -> None:
 
 
 def release_all() -> None:
-    """Release every key/button this module pressed and has not released."""
-    events = []
-    for item in list(_pressed):
-        if isinstance(item, str):
-            events.append(_mouse_event(_BUTTONS[item][1]))
-        else:
-            events.append(_key_event(item, True))
-    _pressed.clear()
-    if events:
+    """Release every key/button this module pressed and has not released.
+
+    Sends first and discards only what was released; if the send raises, state is kept for retry.
+    """
+    with _lock:
+        items = list(_pressed)
+        if not items:
+            return
+        events = [
+            _mouse_event(_BUTTONS[i][1]) if isinstance(i, str) else _key_event(i, True) for i in items
+        ]
         _send(events)
+        _pressed.difference_update(items)
 
 
-atexit.register(release_all)
+def _atexit_release() -> None:
+    try:
+        release_all()
+    except BaseException:
+        pass
+
+
+_STALE_KEYS = (VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN)
+_STALE_BUTTONS = {0x01: "left", 0x02: "right", 0x04: "middle"}
+
+
+def _async_down(vk: int) -> bool:
+    return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+def release_stale() -> list[int]:
+    """Release modifiers/buttons the OS reports down (e.g. left by a hard-killed predecessor).
+
+    Returns the VK codes released (mouse buttons as VK_LBUTTON=1, VK_RBUTTON=2, VK_MBUTTON=4).
+    """
+    released: list[int] = []
+    with _lock:
+        events = []
+        for vk in _STALE_KEYS:
+            if _async_down(vk):
+                events.append(_key_event(vk, True))
+                released.append(vk)
+        for vk, name in _STALE_BUTTONS.items():
+            if _async_down(vk):
+                events.append(_mouse_event(_BUTTONS[name][1]))
+                released.append(vk)
+        if events:
+            _send(events)
+    return released
+
+
+atexit.register(_atexit_release)
