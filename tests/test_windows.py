@@ -1,0 +1,63 @@
+import os
+import subprocess
+import time
+
+import pytest
+
+from openagi_desktop.dpi import enable_dpi_awareness
+from openagi_desktop.windows import (
+    WindowInfo,
+    focus,
+    foreground,
+    is_elevated,
+    launch,
+    list_windows,
+    self_is_elevated,
+    window_at,
+)
+
+enable_dpi_awareness()
+
+
+def test_windowinfo_frozen():
+    w = WindowInfo(1, "t", "a.exe", 2, (0, 0, 1, 1), False, 0)
+    with pytest.raises(Exception):
+        w.title = "x"
+
+
+def test_self_elevation_is_bool():
+    assert isinstance(self_is_elevated(), bool)
+    assert isinstance(is_elevated(os.getpid()), bool)
+
+
+@pytest.mark.gui
+def test_launch_and_find_notepad():
+    before = {w.hwnd for w in list_windows() if w.exe == "notepad.exe"}
+    pid = launch("notepad.exe")
+    assert isinstance(pid, int)
+    mine = []
+    try:
+        deadline = time.time() + 8
+        while time.time() < deadline and not mine:
+            time.sleep(0.5)
+            mine = [w for w in list_windows()
+                    if w.exe == "notepad.exe" and (w.pid == pid or w.hwnd not in before)]
+        assert mine, "notepad window not found"
+        w = mine[0]
+        assert w.exe == "notepad.exe" and w.monitor >= 0 and w.rect[2] > w.rect[0]
+        assert focus(w.hwnd)
+        time.sleep(0.3)
+        assert foreground().hwnd == w.hwnd
+    finally:
+        pids = {w.pid for w in list_windows() if w.exe == "notepad.exe" and w.hwnd not in before}
+        pids.add(pid)
+        for p in pids:
+            subprocess.run(["taskkill", "/F", "/PID", str(p)], capture_output=True)
+
+
+@pytest.mark.gui
+def test_window_at_center_of_foreground():
+    fg = foreground()
+    assert fg is not None
+    l, t, r, b = fg.rect
+    assert window_at((l + r) // 2, (t + b) // 2).hwnd == fg.hwnd
