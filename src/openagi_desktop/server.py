@@ -676,6 +676,9 @@ class _Server:
 
                 word = random.choice(["ZEBRA", "QUARTZ", "MANGO", "COBALT"]) + str(random.randint(100, 999))
                 print(f"TEST_IMAGE_WORD={word}", file=sys.stderr, flush=True)
+                if word_log := os.environ.get("OPENAGI_TEST_WORD_LOG"):
+                    with open(word_log, "a", encoding="utf-8") as wf:
+                        wf.write(f"TEST_IMAGE_WORD={word}\n")
                 im = PILImage.new("RGB", (640, 200), "white")
                 ImageDraw.Draw(im).text((40, 80), word, fill="black", font_size=64)
                 buf = io.BytesIO()
