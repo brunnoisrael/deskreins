@@ -10,8 +10,8 @@ from __future__ import annotations
 import base64
 import io
 import logging
-import ntpath
 import os
+import re
 import sys
 import threading
 import time
@@ -32,13 +32,15 @@ from .annotate import annotate
 from .config import Config, config_dir, load_config
 from .dpi import enable_dpi_awareness
 from .events import EventBus
-from .keys import is_forbidden, parse_keys
+from .keys import VK_CONTROL, VK_INSERT, VK_SHIFT, is_forbidden, parse_keys
 from .safety.approval import ApprovalBroker
 from .safety.control import ControlState, RunState
 from .safety.lease import InputLease
 from .safety.policy import AppPolicy
 from .targets import Observation, ObservationStore, Resolved, TargetError, resolve
 from .uia import center_in_image, snapshot as uia_snapshot, summarize
+from .uia import focused_is_password as uia_focused_is_password
+from .uia import point_is_password as uia_point_is_password
 from .windows import WindowInfo
 
 log = logging.getLogger(__name__)
@@ -75,6 +77,11 @@ class Deps:
     approval_timeout_s: float = 30.0
     gate_timeout_s: float = 60.0
     sleep: Callable[[float], None] = time.sleep
+    focused_is_password: Callable[[], bool | None] = uia_focused_is_password
+    point_is_password: Callable[[int, int], bool | None] = uia_point_is_password
+    # True when the user has a working stop control (hotkey hooks running, or an overlay stop
+    # button registered by Task 11). Without one, input-sending tools are refused.
+    stop_control_available: Callable[[], bool] = lambda: False
 
 
 class _Refused(Exception):
@@ -101,8 +108,27 @@ def _clean(s: str, n: int = 60) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
-def _exe_of(app: str) -> str:
-    return ntpath.basename((app or "").strip().replace("/", "\\")).lower()
+_PASTE_COMBOS = (frozenset({VK_CONTROL, ord("V")}), frozenset({VK_SHIFT, VK_INSERT}))
+_STALE_WINDOW = "stale_target: window changed; observe again"
+_PWD_BLOCKED = "blocked: password field (the user must type passwords)"
+_APPSFOLDER_RE = re.compile(r"shell:appsfolder\\([^\\/:]+)", re.IGNORECASE)
+
+
+def _hwnd(w: WindowInfo | None) -> int | None:
+    return w.hwnd if w is not None else None
+
+
+def _launch_exe(app: str) -> str | None:
+    """Policy name for a launchable app, or None unless `app` is a bare app name or a
+    shell:AppsFolder\\<id>. Paths, UNC shares, drive letters, URLs, other shell: verbs refused."""
+    a = (app or "").strip()
+    m = _APPSFOLDER_RE.fullmatch(a)
+    if m:
+        return m.group(1).lower()
+    if not a or any(ch in a for ch in "\\/:") or a.startswith(".") or not a.isprintable():
+        return None
+    name = a.lower()
+    return name if "." in name else name + ".exe"
 
 
 class _Server:
@@ -127,6 +153,15 @@ class _Server:
             if not self.d.lease.client:
                 self.d.lease.client = name
             self.d.bus.publish("client", name=name)
+
+    @staticmethod
+    def _safe_read(fn, *args) -> list:
+        """Read-only tools never raise: failures become a single `error: ...` text."""
+        try:
+            return fn(*args)
+        except Exception as e:
+            log.exception("read tool failed")
+            return [_text(f"error: {type(e).__name__}: {e}")]
 
     async def _run(self, fn, *args, **kwargs):
         self._note_client()
@@ -308,7 +343,7 @@ class _Server:
         raise _Refused(f"blocked: {reason}")
 
     def _act(self, tool: str, why: str, args: dict, fn: Callable[[], str],
-             sensitive: bool = False) -> str:
+             sensitive: bool = False, sends_input: bool = True) -> str:
         """Common pipeline. `fn` runs the tool-specific steps (resolve/authorize via the
         helpers, then `self._do(...)`) and returns the one-line result."""
         bus = self.d.bus
@@ -318,6 +353,9 @@ class _Server:
             with self._act_lock:
                 if not str(why or "").strip():
                     raise _Refused("bad_args: why is required (one sentence: what and why)")
+                if sends_input and not self.d.stop_control_available():
+                    raise _Refused("blocked: no stop control (the stop hotkey is unavailable), "
+                                   "so actions are disabled; tell the user")
                 self._check_gate()
                 result = fn()
                 ok = True
@@ -333,16 +371,41 @@ class _Server:
         return result
 
     def _do(self, tool: str, point: tuple[int, int] | None, window: WindowInfo | None,
-            action: Callable[[], Any]) -> Any:
-        """Lease, final stop check, publish action_started, run under control.acting()."""
+            action: Callable[[], Any], recheck: Callable[[], None] | None = None) -> Any:
+        """Lease, final stop check, re-verify the authorized target (TOCTOU: approval can take
+        30 s), publish action_started, run under control.acting()."""
         self._take_lease()
         self._check_gate()  # approval may have taken a while: re-check stop
+        if recheck is not None:
+            recheck()
         self.d.bus.publish("action_started", tool=tool, point=point,
                            app=window.exe if window is not None else None)
         with self.d.control.acting():
             out = action()
         self.d.lease.touch()
         return out
+
+    def _same_point(self, target: Any, obs: int | None, res: Resolved,
+                    window: WindowInfo | None) -> None:
+        """Re-resolve (element freshness re-checked) and require the same window at the point."""
+        again = self._resolve(target, obs)
+        if again.point != res.point:
+            raise _Refused(_STALE_WINDOW)
+        if _hwnd(self.d.wins.window_at(*res.point)) != _hwnd(window):
+            raise _Refused(_STALE_WINDOW)
+
+    def _same_foreground(self, window: WindowInfo | None) -> None:
+        if _hwnd(self.d.wins.foreground()) != _hwnd(window):
+            raise _Refused(_STALE_WINDOW)
+
+    @staticmethod
+    def _password_gate(is_pwd: bool | None) -> None:
+        """Fail closed: unknown counts as a refusal."""
+        if is_pwd is None:
+            raise _Refused("blocked: password check failed (could not verify the target is not "
+                           "a password field)")
+        if is_pwd:
+            raise _Refused(_PWD_BLOCKED)
 
     @staticmethod
     def _desc(res: Resolved) -> str:
@@ -360,9 +423,11 @@ class _Server:
                 raise _Refused("bad_args: count must be 1..3")
             res = self._resolve(target, obs)
             win = self.d.wins.window_at(*res.point)
-            self._authorize("click", win)
+            # right/middle click opens context menus (paste): blocked in click-only apps
+            self._authorize("click" if button == "left" else "click_alt", win)
             self._do("click", res.point, win,
-                     lambda: self.d.inputs.click(res.point[0], res.point[1], button, count))
+                     lambda: self.d.inputs.click(res.point[0], res.point[1], button, count),
+                     recheck=lambda: self._same_point(target, obs, res, win))
             return f"ok: {button} click x{count} on {self._desc(res)}"
         return self._act("click", why, {"target": target, "button": button, "clicks": count}, go)
 
@@ -373,20 +438,29 @@ class _Server:
             if target is not None:
                 res = self._resolve(target, obs)
                 if res.element is not None and res.element.is_password:
-                    raise _Refused("blocked: password field (the user must type passwords)")
+                    raise _Refused(_PWD_BLOCKED)
                 win = self.d.wins.window_at(*res.point)
                 self._authorize("click", win)
                 self._authorize("type", win)
                 point = res.point
 
+                def recheck() -> None:
+                    self._same_point(target, obs, res, win)
+                    if res.element is None:  # coordinate target: ask UIA what is there
+                        self._password_gate(self.d.point_is_password(*point))
+
                 def act():
                     self.d.inputs.click(point[0], point[1], "left", 1)
                     self.d.inputs.type_text(text)
-                self._do("type", point, win, act)
+                self._do("type", point, win, act, recheck=recheck)
                 return f"ok: typed {len(text)} chars into {self._desc(res)}"
             win = self.d.wins.foreground()
             self._authorize("type", win)
-            self._do("type", None, win, lambda: self.d.inputs.type_text(text))
+
+            def recheck_fg() -> None:
+                self._same_foreground(win)
+                self._password_gate(self.d.focused_is_password())
+            self._do("type", None, win, lambda: self.d.inputs.type_text(text), recheck=recheck_fg)
             return f"ok: typed {len(text)} chars into the focused window ({win.exe})"
         # Typed text is always treated as sensitive: we cannot reliably know what it is.
         return self._act("type", why, {"text": text, "target": target}, go, sensitive=True)
@@ -402,7 +476,13 @@ class _Server:
                 raise _Refused(f"forbidden_keys: {keys!r} is never sent (Windows key / Ctrl+Esc)")
             win = self.d.wins.foreground()
             self._authorize("key", win, vks=vks)
-            self._do("key", None, win, lambda: self.d.inputs.press(vks))
+            pastes = any(combo <= frozenset(vks) for combo in _PASTE_COMBOS)
+
+            def recheck() -> None:
+                self._same_foreground(win)
+                if pastes:
+                    self._password_gate(self.d.focused_is_password())
+            self._do("key", None, win, lambda: self.d.inputs.press(vks), recheck=recheck)
             return f"ok: pressed {keys} in {win.exe}"
         return self._act("key", why, {"keys": keys}, go)
 
@@ -418,13 +498,15 @@ class _Server:
                 if o is None:
                     raise _Refused("no_observation: no observation yet; call observe first")
                 w, h = o.shot_map.size
-                res = self._resolve({"x": w // 2, "y": h // 2}, obs)
+                tgt = {"x": w // 2, "y": h // 2}
             else:
-                res = self._resolve(target, obs)
+                tgt = target
+            res = self._resolve(tgt, obs)
             win = self.d.wins.window_at(*res.point)
             self._authorize("scroll", win)
             self._do("scroll", res.point, win,
-                     lambda: self.d.inputs.scroll(res.point[0], res.point[1], direction, amount))
+                     lambda: self.d.inputs.scroll(res.point[0], res.point[1], direction, amount),
+                     recheck=lambda: self._same_point(tgt, obs, res, win))
             return f"ok: scrolled {direction} {amount} at {self._desc(res)}"
         return self._act("scroll", why, {"direction": direction, "amount": amount,
                                          "target": target}, go)
@@ -442,8 +524,13 @@ class _Server:
             def aborted() -> bool:
                 return self.d.control.gate(0) is not RunState.RUNNING
 
+            def recheck() -> None:
+                self._same_point(start, obs, a, wa)
+                self._same_point(end, obs, b, wb)
+
             done = self._do("drag", a.point, wa,
-                            lambda: self.d.inputs.drag(a.point, b.point, should_abort=aborted))
+                            lambda: self.d.inputs.drag(a.point, b.point, should_abort=aborted),
+                            recheck=recheck)
             if done is False:
                 s = self.d.control.state
                 if s is RunState.STOPPED:
@@ -466,9 +553,9 @@ class _Server:
     def launch(self, app: str, why: str, obs: int | None = None) -> str:
         def go() -> str:
             self._check_obs(obs)
-            exe = _exe_of(app)
+            exe = _launch_exe(app)
             if not exe:
-                raise _Refused("bad_args: app is empty")
+                raise _Refused("blocked: launch accepts app names only")
             synthetic = WindowInfo(0, app, exe, 0, (0, 0, 0, 0), False, 0)
             self._authorize("launch", synthetic)
             try:
@@ -492,7 +579,7 @@ class _Server:
                 if self.d.control.state is RunState.STOPPED:
                     raise _Refused(STOPPED_MSG)
             return f"ok: waited {total:g} s"
-        return self._act("wait", why, {"amount": seconds}, go)
+        return self._act("wait", why, {"amount": seconds}, go, sends_input=False)
 
     # -- registration ------------------------------------------------------------
     def _register(self) -> None:
@@ -505,21 +592,21 @@ class _Server:
             that window's monitor) annotated with numbered boxes, plus a text list of the
             window's UI elements ([id] role "name" @(x,y)) and of the open windows. Returns
             `obs=<n>`: pass it as `obs` to actions. Call first and after every action."""
-            return await s._run(s.observe, window)
+            return await s._run(s._safe_read, s.observe, window)
 
         @tool(name="screenshot")
         async def screenshot(region: dict | None = None, monitor: int | None = None) -> list:
             """Plain screenshot (no element ids). `region` {x1,y1,x2,y2} in last-screenshot
             coordinates, or `monitor` index; default whole virtual desktop. Replaces the
             coordinate space for later actions."""
-            return await s._run(s.screenshot, region, monitor)
+            return await s._run(s._safe_read, s.screenshot, region, monitor)
 
         @tool(name="zoom")
         async def zoom(region: dict) -> list:
             """Magnified view of `region` {x1,y1,x2,y2} (last-screenshot coordinates) to read
             small text. Does not change the coordinate space: keep acting in the last
             observe/screenshot coordinates."""
-            return await s._run(s.zoom, region)
+            return await s._run(s._safe_read, s.zoom, region)
 
         @tool(name="click")
         async def click(target: Target, why: str, button: str = "left", count: int = 1,
@@ -618,6 +705,8 @@ def run() -> None:
         bus=bus, cfg=cfg, policy=policy, broker=ApprovalBroker(bus, policy), control=control,
         lease=InputLease(), store=ObservationStore(), log=ActionLog(config_dir() / "actions.jsonl"),
     )
+    # Task 11 should OR in an overlay stop button registration here.
+    deps.stop_control_available = lambda: control.hooks_running
     app = build_app(deps)
     hooks = os.environ.get("OPENAGI_NO_HOOKS") != "1"
     if hooks:

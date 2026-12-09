@@ -99,3 +99,11 @@ def test_key_requires_vks(tmp_path):
     p = AppPolicy(Config({"notepad.exe"}, set()), tmp_path / "c.toml")
     assert p.check("key", W("notepad.exe")).reason == "forbidden_keys"
     assert p.check("key", W("notepad.exe"), []).reason == "forbidden_keys"
+
+
+def test_click_alt_blocked_in_click_only_and_without_window(tmp_path, monkeypatch):
+    monkeypatch.setattr(policy_mod, "_window_class", lambda hwnd: "")
+    p = AppPolicy(Config({"notepad.exe"}, set()), tmp_path / "c.toml")
+    assert p.check("click_alt", W("windowsterminal.exe")).reason == "click_only"
+    assert p.check("click_alt", None).reason == "no_window"
+    assert p.check("click_alt", W("notepad.exe")).ok

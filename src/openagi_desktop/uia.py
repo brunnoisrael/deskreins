@@ -188,6 +188,66 @@ def snapshot(window: WindowInfo, max_elements: int = 300, timeout_s: float = 2.0
     return res
 
 
+def _automation():
+    """A fresh IUIAutomation on the calling (worker) thread."""
+    import comtypes.client
+    from comtypes.gen import UIAutomationClient as uc
+
+    return comtypes.client.CreateObject(uc.CUIAutomation8, interface=uc.IUIAutomation)
+
+
+def _query_bool(fn, timeout_s: float) -> bool | None:
+    """Run fn(automation) on a COM worker thread; None on error or timeout (never hangs)."""
+    try:
+        _warm_up()
+    except Exception:
+        log.warning("UIA warm-up failed", exc_info=True)
+        return None
+    box: list[bool] = []
+
+    def work() -> None:
+        import comtypes
+
+        inited = False
+        try:
+            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+            inited = True
+        except OSError:
+            pass
+        try:
+            box.append(bool(fn(_automation())))
+        except Exception:
+            log.debug("UIA password query failed", exc_info=True)
+        finally:
+            if inited:
+                try:
+                    comtypes.CoUninitialize()
+                except Exception:
+                    pass
+
+    th = threading.Thread(target=work, name="oad-uia-query", daemon=True)
+    th.start()
+    th.join(timeout_s)
+    return box[0] if box and not th.is_alive() else None
+
+
+def focused_is_password(timeout_s: float = 1.0) -> bool | None:
+    """Is the element with keyboard focus a password field? None when the query failed."""
+    enable_dpi_awareness()
+    return _query_bool(lambda ua: ua.GetFocusedElement().CurrentIsPassword, timeout_s)
+
+
+def point_is_password(px: int, py: int, timeout_s: float = 1.0) -> bool | None:
+    """Is the element at physical point (px, py) a password field? None when the query failed."""
+    enable_dpi_awareness()
+
+    def q(ua):
+        from comtypes.gen import UIAutomationClient as uc
+
+        return ua.ElementFromPoint(uc.tagPOINT(int(px), int(py))).CurrentIsPassword
+    return _query_bool(q, timeout_s)
+
+
 def center_in_image(e: Element, shot_map: ScreenMap) -> tuple[int, int] | None:
     """Image coords of the element center, or None when it falls outside the image."""
     cx, cy = (e.rect[0] + e.rect[2]) // 2, (e.rect[1] + e.rect[3]) // 2

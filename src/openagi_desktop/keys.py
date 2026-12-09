@@ -18,6 +18,7 @@ VK_LEFT = 0x25
 VK_UP = 0x26
 VK_RIGHT = 0x27
 VK_DOWN = 0x28
+VK_INSERT = 0x2D
 VK_DELETE = 0x2E
 VK_LWIN = 0x5B
 VK_RWIN = 0x5C
@@ -25,7 +26,7 @@ VK_RWIN = 0x5C
 _MODIFIERS = {"ctrl": VK_CONTROL, "alt": VK_MENU, "shift": VK_SHIFT}
 _NAMED = {
     "enter": VK_RETURN, "tab": VK_TAB, "esc": VK_ESCAPE, "backspace": VK_BACK,
-    "delete": VK_DELETE, "home": VK_HOME, "end": VK_END, "pageup": VK_PRIOR,
+    "delete": VK_DELETE, "insert": VK_INSERT, "ins": VK_INSERT, "home": VK_HOME, "end": VK_END, "pageup": VK_PRIOR,
     "pagedown": VK_NEXT, "up": VK_UP, "down": VK_DOWN, "left": VK_LEFT,
     "right": VK_RIGHT, "space": VK_SPACE, "pause": VK_PAUSE,
     # Recognized so that forbidden combos can be detected.

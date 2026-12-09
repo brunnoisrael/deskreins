@@ -31,8 +31,9 @@ CLICK_ONLY_APPS = {
     "opencode-cli.exe", "wezterm-gui.exe", "alacritty.exe",
 }
 DENIED_WINDOW_CLASSES = {"credential dialog xaml host"}
-_CLICK_ONLY_BLOCKED = {"type", "key", "drag"}
-KNOWN_ACTIONS = {"click", "drag", "scroll", "type", "key", "focus", "launch"}
+# click_alt = right/middle click: context menus can paste into terminals.
+_CLICK_ONLY_BLOCKED = {"type", "key", "drag", "click_alt"}
+KNOWN_ACTIONS = {"click", "click_alt", "drag", "scroll", "type", "key", "focus", "launch"}
 
 
 @dataclass

@@ -21,3 +21,8 @@ def test_forbidden():
     assert is_forbidden(parse_keys("win+r")) and is_forbidden(parse_keys("ctrl+esc"))
     assert not is_forbidden(parse_keys("alt+tab"))
     assert not is_forbidden(parse_keys("ctrl+s"))
+
+
+def test_insert_key_parses():
+    from openagi_desktop.keys import parse_keys as _pk
+    assert _pk("shift+insert") == [0x10, 0x2D]

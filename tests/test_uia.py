@@ -126,3 +126,30 @@ def test_classify_filter():
     assert classify(50014, "Vertical", frozenset()) == "ScrollBar"
     assert classify(50009, "File", frozenset()) == "Menu"
     assert classify(50021, "tools", frozenset()) == "ToolBar"
+
+
+def test_password_queries_fail_closed_on_hang(monkeypatch):
+    import openagi_desktop.uia as uia_mod
+    monkeypatch.setattr(uia_mod, "_warm_up", lambda: None)
+    monkeypatch.setattr(uia_mod, "_automation", lambda: time.sleep(3))
+    t0 = time.monotonic()
+    assert uia_mod.focused_is_password(timeout_s=0.2) is None
+    assert uia_mod.point_is_password(1, 1, timeout_s=0.2) is None
+    assert time.monotonic() - t0 < 1.5
+
+
+def test_password_queries_none_on_error(monkeypatch):
+    import openagi_desktop.uia as uia_mod
+    monkeypatch.setattr(uia_mod, "_warm_up", lambda: None)
+
+    def boom():
+        raise OSError("no uia")
+    monkeypatch.setattr(uia_mod, "_automation", boom)
+    assert uia_mod.focused_is_password(timeout_s=1) is None
+
+
+@pytest.mark.gui
+def test_password_queries_real_return_bool():
+    import openagi_desktop.uia as uia_mod  # read-only UIA queries
+    assert isinstance(uia_mod.focused_is_password(), bool)
+    assert isinstance(uia_mod.point_is_password(5, 5), bool)

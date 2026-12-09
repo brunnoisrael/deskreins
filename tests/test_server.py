@@ -125,8 +125,15 @@ def deps(tmp_path, monkeypatch):
         store=ObservationStore(), log=ActionLog(tmp_path / "actions.jsonl"),
         capture=FakeCapture(), snapshot=fake_snapshot, inputs=FakeInputs(), wins=FakeWins(),
         approval_timeout_s=0.3, sleep=lambda s: d.slept.append(s),
+        focused_is_password=lambda: d.pwd_checks.append("focused") or d.focused_pwd,
+        point_is_password=lambda x, y: d.pwd_checks.append(("point", x, y)) or d.point_pwd,
+        stop_control_available=lambda: d.stop_ok,
     )
     d.slept = []
+    d.pwd_checks = []
+    d.focused_pwd = False
+    d.point_pwd = False
+    d.stop_ok = True
     yield d
     d.lease.release()
 
@@ -327,7 +334,7 @@ async def test_focus_window_and_launch(app, deps):
     assert (await call(app, "launch", {"app": "notepad.exe", "why": "x"})).startswith("ok")
     assert deps.wins.launched == ["notepad.exe"]
     assert (await call(app, "launch", {"app": "keepass.exe", "why": "x"})).startswith("blocked: denied")
-    assert (await call(app, "launch", {"app": "C:\\x\\mspaint.exe", "why": "x"})).startswith("timeout")
+    assert (await call(app, "launch", {"app": "mspaint.exe", "why": "x"})).startswith("timeout")
     assert deps.wins.launched == ["notepad.exe"]
 
 
@@ -435,3 +442,142 @@ async def test_client_name_published_once(app, deps, bus_q, monkeypatch):
     clients = [e for e in drain(bus_q) if e.kind == "client"]
     assert [e.data for e in clients] == [{"name": "opencode"}]
     assert deps.lease.client == "opencode"
+
+
+# ---- review fixes -----------------------------------------------------------------
+
+def _approve_in_thread(deps, before=None, answer="once"):
+    q = deps.bus.subscribe()
+
+    def run():
+        while True:
+            ev = q.get(timeout=5)
+            if ev.kind == "approval_request":
+                if before is not None:
+                    before()
+                deps.broker.answer(ev.data["request_id"], answer)
+                return
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
+
+
+async def test_toctou_point_window_changed_during_approval(app, deps):
+    deps.wins.at = UNKNOWN
+    await call(app, "observe", {})
+    t = _approve_in_thread(deps, before=lambda: setattr(deps.wins, "at", NOTEPAD))
+    r = await call(app, "click", {"target": {"x": 5, "y": 5}, "why": "x"})
+    t.join(5)
+    assert r == "stale_target: window changed; observe again"
+    assert deps.inputs.calls == []
+
+
+async def test_toctou_foreground_changed_during_approval(app, deps):
+    deps.wins.fg = UNKNOWN
+    t = _approve_in_thread(deps, before=lambda: setattr(deps.wins, "fg", NOTEPAD))
+    r = await call(app, "type", {"text": "hello", "why": "x"})
+    t.join(5)
+    assert r.startswith("stale_target: window changed")
+    assert deps.inputs.calls == []
+
+
+async def test_toctou_element_moved_during_approval(app, deps, monkeypatch):
+    deps.wins.at = UNKNOWN
+    await call(app, "observe", {})
+    t = _approve_in_thread(
+        deps, before=lambda: monkeypatch.setattr(targets_mod, "current_rect", lambda h: (50, 0, 850, 600)))
+    r = await call(app, "click", {"target": 2, "why": "x"})
+    t.join(5)
+    assert r.startswith("stale_target")
+    assert deps.inputs.calls == []
+
+
+async def test_toctou_drag_end_window_changed(app, deps):
+    deps.wins.at = UNKNOWN
+    await call(app, "observe", {})
+    t = _approve_in_thread(deps, before=lambda: setattr(deps.wins, "at", NOTEPAD))
+    r = await call(app, "drag", {"start": {"x": 1, "y": 1}, "end": {"x": 9, "y": 9}, "why": "x"})
+    t.join(5)
+    assert r.startswith("stale_target")
+    assert deps.inputs.calls == []
+
+
+async def test_untargeted_type_checks_focused_password(app, deps):
+    deps.focused_pwd = True
+    assert (await call(app, "type", {"text": "pw", "why": "x"})) .startswith("blocked: password field")
+    deps.focused_pwd = None
+    assert (await call(app, "type", {"text": "pw", "why": "x"})).startswith("blocked: password check failed")
+    assert deps.inputs.calls == []
+    deps.focused_pwd = False
+    assert (await call(app, "type", {"text": "ok", "why": "x"})).startswith("ok")
+
+
+async def test_point_target_type_checks_point_password(app, deps):
+    await call(app, "observe", {})
+    deps.point_pwd = True
+    r = await call(app, "type", {"text": "pw", "target": {"x": 60, "y": 20}, "why": "x"})
+    assert r.startswith("blocked: password field")
+    assert ("point", 60, 20) in deps.pwd_checks
+    deps.point_pwd = None
+    r = await call(app, "type", {"text": "pw", "target": {"x": 60, "y": 20}, "why": "x"})
+    assert r.startswith("blocked: password check failed")
+    assert deps.inputs.calls == []
+
+
+async def test_paste_keys_check_focused_password(app, deps):
+    deps.focused_pwd = True
+    assert (await call(app, "key", {"keys": "ctrl+v", "why": "x"})).startswith("blocked: password field")
+    assert (await call(app, "key", {"keys": "shift+insert", "why": "x"})).startswith("blocked: password field")
+    assert deps.inputs.calls == []
+    deps.pwd_checks.clear()
+    assert (await call(app, "key", {"keys": "ctrl+s", "why": "x"})).startswith("ok")
+    assert deps.pwd_checks == []
+
+
+async def test_right_click_blocked_in_click_only(app, deps):
+    deps.wins.at = TERMINAL
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": {"x": 5, "y": 5}, "why": "x", "button": "right"})
+    assert r.startswith("blocked: click_only")
+    r = await call(app, "click", {"target": {"x": 5, "y": 5}, "why": "x", "button": "middle"})
+    assert r.startswith("blocked: click_only")
+    assert deps.inputs.calls == []
+    assert (await call(app, "click", {"target": {"x": 5, "y": 5}, "why": "x", "count": 2})).startswith("ok")
+
+
+async def test_launch_only_app_names(app, deps):
+    for bad in ("\\\\server\\share\\tool.exe", "C:\\x\\notepad.exe", "https://example.com/x.exe",
+                "..\\notepad.exe", "notepad.exe:stream", "shell:startup"):
+        r = await call(app, "launch", {"app": bad, "why": "x"})
+        assert r == "blocked: launch accepts app names only", (bad, r)
+    assert deps.wins.launched == []
+    assert (await call(app, "launch", {"app": "notepad", "why": "x"})).startswith("ok")  # -> notepad.exe tier
+    deps.cfg.allowed_apps.add("microsoft.windowsnotepad_8wekyb3d8bbwe!app")
+    r = await call(app, "launch", {"app": "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+                                   "why": "x"})
+    assert r.startswith("ok"), r
+    assert deps.wins.launched == ["notepad", "shell:AppsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"]
+
+
+async def test_no_stop_control_blocks_actions_not_reads(app, deps):
+    deps.stop_ok = False
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": {"x": 5, "y": 5}, "why": "x"})
+    assert r.startswith("blocked: no stop control")
+    assert (await call(app, "key", {"keys": "enter", "why": "x"})).startswith("blocked: no stop control")
+    assert deps.inputs.calls == []
+    res = _content(await app.call_tool("screenshot", {}))
+    assert sorted(c.type for c in res) == ["image", "text"]
+
+
+async def test_read_tools_never_raise(app, deps):
+    def boom(*a, **k):
+        raise OSError("capture exploded")
+    await call(app, "observe", {})
+    deps.capture.capture = boom
+    for name, args in (("observe", {}), ("screenshot", {}),
+                       ("zoom", {"region": {"x1": 0, "y1": 0, "x2": 10, "y2": 10}})):
+        res = _content(await app.call_tool(name, args))
+        assert [c.type for c in res] == ["text"], name
+        assert res[0].text.startswith("error: "), res[0].text

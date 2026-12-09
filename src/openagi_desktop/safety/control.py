@@ -204,6 +204,12 @@ class ControlState:
         if not flags & LLKHF_INJECTED:
             self.user_input()
 
+    @property
+    def hooks_running(self) -> bool:
+        """True while the hotkey/takeover hook thread is alive (the stop hotkey works)."""
+        t = self._hook_thread
+        return t is not None and t.is_alive()
+
     def start_hooks(self, hotkey: str = "ctrl+alt+pause") -> None:
         """Start the message-loop thread owning the hotkey and both low-level hooks."""
         if self._hook_thread is not None:

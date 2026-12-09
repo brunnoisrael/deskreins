@@ -262,3 +262,7 @@ def test_stale_timer_callback_does_not_orphan_new_timer():
     c._on_timer(threading.Timer(1, lambda: None))  # stale token
     assert c._timer is current
     c.resume()
+
+
+def test_hooks_running_false_without_hooks():
+    assert ControlState(EventBus()).hooks_running is False
