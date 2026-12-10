@@ -44,6 +44,9 @@ def _setup_project(tmp_path: Path, port: int) -> dict[str, str]:
     }
     cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     env = os.environ.copy()
+    # opencode resolves the project directory from $PWD when it is set (Git Bash
+    # exports it), ignoring the subprocess cwd; point it at the temp project.
+    env["PWD"] = str(tmp_path)
     env["XDG_DATA_HOME"] = str(tmp_path / "data")
     env["OPENAGI_TEST_TOOLS"] = "1"
     env["OPENAGI_NO_OVERLAY"] = "1"
