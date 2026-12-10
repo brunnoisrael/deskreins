@@ -1,17 +1,18 @@
 """OpenCode installer/uninstaller (verified)."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from .common import (
     SERVER_NAME,
-    backup_once,
-    json5_load,
+    expect,
+    load_jsonc_config,
     load_template,
-    remove_if_exists,
+    prune_empty,
+    remove_managed,
+    save_json_config,
     venv_python,
-    write_text,
+    write_managed,
 )
 
 _DENY_RULE = {"action": f"{SERVER_NAME}_*", "resource": "*", "effect": "deny"}
@@ -36,25 +37,22 @@ def _paths(root: Path, scope: str) -> tuple[Path, Path, Path]:
 
 def install_opencode(root: Path, scope: str = "project") -> list[Path]:
     cfg_path, agent_path, skill_path = _paths(root, scope)
-    cfg = json5_load(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
-    if cfg_path.exists():
-        backup_once(cfg_path)
+    cfg, had_comments = load_jsonc_config(cfg_path)
 
     cfg.setdefault("$schema", "https://opencode.ai/config.json")
-    mcp = cfg.setdefault("mcp", {})
-    servers = mcp.setdefault("servers", {})
+    servers = expect(expect(cfg, "mcp", dict, cfg_path), "servers", dict, cfg_path)
     servers[SERVER_NAME] = {
         "type": "local",
         "command": [str(venv_python()), "-m", "openagi_desktop.cli", "serve"],
     }
-    perms = cfg.setdefault("permissions", [])
+    perms = expect(cfg, "permissions", list, cfg_path)
     if _DENY_RULE not in perms:
         perms.append(dict(_DENY_RULE))
 
     written: list[Path] = []
-    written.append(write_text(cfg_path, json.dumps(cfg, indent=2) + "\n"))
-    written.append(write_text(agent_path, load_template("desktop_agent.md")))
-    written.append(write_text(skill_path, load_template("SKILL.md")))
+    written.append(save_json_config(cfg_path, cfg, had_comments))
+    written.append(write_managed(agent_path, load_template("desktop_agent.md")))
+    written.append(write_managed(skill_path, load_template("SKILL.md")))
     return written
 
 
@@ -62,18 +60,22 @@ def uninstall_opencode(root: Path, scope: str = "project") -> list[Path]:
     cfg_path, agent_path, skill_path = _paths(root, scope)
     removed: list[Path] = []
     if cfg_path.exists():
-        cfg = json5_load(cfg_path.read_text(encoding="utf-8"))
-        servers = cfg.get("mcp", {}).get("servers", {})
+        cfg, had_comments = load_jsonc_config(cfg_path)
         changed = False
-        if SERVER_NAME in servers:
+        mcp = cfg.get("mcp")
+        servers = mcp.get("servers") if isinstance(mcp, dict) else None
+        if isinstance(servers, dict) and SERVER_NAME in servers:
             del servers[SERVER_NAME]
+            prune_empty(mcp, "servers")
+            prune_empty(cfg, "mcp")
             changed = True
-        perms = cfg.get("permissions", [])
-        if _DENY_RULE in perms:
+        perms = cfg.get("permissions")
+        if isinstance(perms, list) and _DENY_RULE in perms:
             cfg["permissions"] = [p for p in perms if p != _DENY_RULE]
+            prune_empty(cfg, "permissions")
             changed = True
         if changed:
-            write_text(cfg_path, json.dumps(cfg, indent=2) + "\n")
-    remove_if_exists(agent_path, removed)
-    remove_if_exists(skill_path, removed)
+            save_json_config(cfg_path, cfg, had_comments)
+    remove_managed(agent_path, removed)
+    remove_managed(skill_path, removed)
     return removed

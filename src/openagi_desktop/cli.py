@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import sys
 from pathlib import Path
 
 
@@ -33,19 +34,29 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "install":
-        from .install import install_claude_code, install_codex, install_opencode
+        from .install import InstallError, install_claude_code, install_codex, install_opencode
 
         fn = {"opencode": install_opencode, "claude-code": install_claude_code, "codex": install_codex}[args.client]
-        for p in fn(args.dir.resolve(), args.scope):
+        try:
+            written = fn(args.dir.resolve(), args.scope)
+        except InstallError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        for p in written:
             print(f"wrote {p}")
         return 0
 
     if args.command == "uninstall":
         from .config import config_dir
-        from .install import uninstall_claude_code, uninstall_codex, uninstall_opencode
+        from .install import InstallError, uninstall_claude_code, uninstall_codex, uninstall_opencode
 
         fn = {"opencode": uninstall_opencode, "claude-code": uninstall_claude_code, "codex": uninstall_codex}[args.client]
-        for p in fn(args.dir.resolve(), args.scope):
+        try:
+            removed = fn(args.dir.resolve(), args.scope)
+        except InstallError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        for p in removed:
             print(f"removed {p}")
         if args.purge:
             cdir = config_dir()
