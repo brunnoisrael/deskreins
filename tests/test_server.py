@@ -643,3 +643,15 @@ async def test_read_tools_never_raise(app, deps):
         res = _content(await app.call_tool(name, args))
         assert [c.type for c in res] == ["text"], name
         assert res[0].text.startswith("error: "), res[0].text
+
+
+async def test_click_on_own_overlay_refused_and_dodges(app, deps, bus_q):
+    import os
+    own = WindowInfo(99, "", "python.exe", os.getpid(), (0, 0, 800, 600), False, 0)
+    await call(app, "observe", {})
+    deps.wins.at = own
+    out = await call(app, "click", {"target": 2, "why": "press OK"})
+    assert out.startswith("blocked: overlay_in_the_way")
+    assert deps.inputs.calls == []
+    kinds = [e.kind for e in drain(bus_q)]
+    assert "overlay_dodge" in kinds and "approval_request" not in kinds

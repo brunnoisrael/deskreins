@@ -6,8 +6,13 @@ from dataclasses import dataclass, field
 
 from ..events import Event
 
-_STICKY_STATES = frozenset({"paused", "stopped", "blocked"})
+# "blocked" is not sticky: a refusal shows its notice, then hides after idle like any
+# other activity (otherwise one refused call would pin the overlay on screen).
+_STICKY_STATES = frozenset({"paused", "stopped"})
+# ControlState publishes state{run=...}; map it to the overlay state names.
+_RUN_TO_STATE = {"stopped": "stopped", "paused_user": "paused"}
 _IDLE_HIDE_S = 4.0
+_DODGE_HOLD_S = 15.0
 
 
 @dataclass
@@ -24,6 +29,8 @@ class OverlayModel:
     last_activity: float = 0.0
     capturing: bool = False
     lease: str = "released"  # held|released|busy
+    notice: str = ""  # highlighted warning, e.g. the reason an action was refused
+    dodge_until: float = 0.0  # bubble sits in the opposite corner until this time
 
     def apply(self, ev: Event) -> None:
         k, d = ev.kind, ev.data
@@ -31,6 +38,7 @@ class OverlayModel:
             self.client = str(d.get("name", ""))
         elif k == "intent":
             self.why = str(d.get("why", ""))
+            self.notice = ""
             self.capturing = False
             self.last_activity = ev.ts
             if self.started_at is None:
@@ -58,9 +66,11 @@ class OverlayModel:
                 self.state = "idle"
         elif k == "blocked":
             self.state = "blocked"
-            self.why = str(d.get("reason") or self.why)
+            self.notice = str(d.get("reason") or "bloqueado")
             self.capturing = False
             self.last_activity = ev.ts
+        elif k == "overlay_dodge":
+            self.dodge_until = ev.ts + _DODGE_HOLD_S
         elif k == "approval_request":
             self.pending_approval = (str(d["request_id"]), str(d["exe"]))
             self.state = "waiting"
@@ -71,6 +81,13 @@ class OverlayModel:
                 self.state = "idle"
             self.last_activity = ev.ts
         elif k == "state":
+            if "run" in d:
+                run = str(d["run"])
+                if run in _RUN_TO_STATE:
+                    self.state = _RUN_TO_STATE[run]
+                elif self.state in _STICKY_STATES:
+                    self.state = "idle"
+                self.last_activity = ev.ts
             if "state" in d:
                 self.state = str(d["state"])
                 self.last_activity = ev.ts

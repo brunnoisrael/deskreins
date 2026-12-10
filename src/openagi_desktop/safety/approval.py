@@ -27,7 +27,13 @@ class ApprovalBroker:
         try:
             self._bus.publish("approval_request", exe=exe, request_id=rid)
             if not ev.wait(timeout_s):
-                return "timeout"
+                with self._lock:
+                    late = bool(box)
+                    if not late:
+                        box.append("timeout")  # a late answer() is now ignored
+                if not late:
+                    self._bus.publish("approval_answer", request_id=rid, answer="timeout")
+                    return "timeout"
             ans = box[0]
         finally:
             with self._lock:
@@ -45,10 +51,12 @@ class ApprovalBroker:
             answer = "deny"
         with self._lock:
             entry = self._pending.get(request_id)
-        if entry is None:
-            return
-        ev, box = entry
-        if not box:
-            box.append(answer)
+            if entry is None:
+                return
+            ev, box = entry
+            first = not box
+            if first:
+                box.append(answer)
+        if first:
             self._bus.publish("approval_answer", request_id=request_id, answer=answer)
         ev.set()

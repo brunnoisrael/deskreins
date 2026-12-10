@@ -44,3 +44,16 @@ def test_empty_exe_request_denied_without_publish(tmp_path):
     q = bus.subscribe()
     assert br.request("", timeout_s=0.1) == "deny"
     assert q.empty()
+
+
+def test_timeout_publishes_answer_so_overlay_clears(tmp_path):
+    bus = EventBus()
+    pol = AppPolicy(Config(set(), set()), tmp_path / "c.toml")
+    br = ApprovalBroker(bus, pol)
+    q = bus.subscribe()
+    assert br.request("paint.exe", timeout_s=0.1) == "timeout"
+    kinds = []
+    while not q.empty():
+        ev = q.get_nowait()
+        kinds.append((ev.kind, ev.data.get("answer")))
+    assert ("approval_answer", "timeout") in kinds

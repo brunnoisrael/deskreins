@@ -15,7 +15,7 @@ import re
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Callable
 
@@ -82,6 +82,7 @@ class Deps:
     # True when the user has a working stop control (hotkey hooks running, or an overlay stop
     # button registered by Task 11). Without one, input-sending tools are refused.
     stop_control_available: Callable[[], bool] = lambda: False
+    self_pid: int = field(default_factory=os.getpid)
 
 
 class _Refused(Exception):
@@ -319,6 +320,13 @@ class _Server:
             raise _Refused("stale_target: observation is outdated; observe again")
 
     def _authorize(self, action: str, window: WindowInfo | None, vks: list[int] | None = None) -> None:
+        if window is not None and window.pid == self.d.self_pid:
+            # Our own overlay (Stop/approval bar) is excluded from screenshots, so the agent
+            # cannot see it covering its target. Never act on it, never ask to allow python.exe;
+            # move the overlay out of the way instead.
+            self.d.bus.publish("overlay_dodge")
+            raise _Refused("blocked: overlay_in_the_way (the agent overlay covered this point and "
+                           "has moved away; retry the same action)")
         dec = self.d.policy.check(action, window, vks=vks)
         if not dec.ok and dec.reason == "needs_approval" and window is not None:
             ans = self.d.broker.request(window.exe, timeout_s=self.d.approval_timeout_s)
@@ -677,8 +685,11 @@ class _Server:
                 word = random.choice(["ZEBRA", "QUARTZ", "MANGO", "COBALT"]) + str(random.randint(100, 999))
                 print(f"TEST_IMAGE_WORD={word}", file=sys.stderr, flush=True)
                 if word_log := os.environ.get("OPENAGI_TEST_WORD_LOG"):
-                    with open(word_log, "a", encoding="utf-8") as wf:
-                        wf.write(f"TEST_IMAGE_WORD={word}\n")
+                    try:
+                        with open(word_log, "a", encoding="utf-8") as wf:
+                            wf.write(f"TEST_IMAGE_WORD={word}\n")
+                    except OSError as e:  # tools never raise
+                        log.warning("could not write test word log: %s", e)
                 im = PILImage.new("RGB", (640, 200), "white")
                 ImageDraw.Draw(im).text((40, 80), word, fill="black", font_size=64)
                 buf = io.BytesIO()

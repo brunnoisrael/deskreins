@@ -79,10 +79,12 @@ class _ControlsBar(QWidget):
             self._on_approve(self._req_id, choice)
 
     def sync(self, model: OverlayModel) -> None:
-        paused_or_stopped = model.state in ("paused", "stopped")
-        self.stop_btn.setText("Retomar" if paused_or_stopped else "Parar")
+        # Only a real stop offers "Retomar": a takeover pause resumes by itself, and a
+        # click during it means "stop" (the click is itself physical input).
+        stopped = model.state == "stopped"
+        self.stop_btn.setText("Retomar" if stopped else "Parar")
         self.stop_btn.setStyleSheet(
-            f"QPushButton {{ background: {'rgba(34,197,94,215)' if paused_or_stopped else 'rgba(239,68,68,215)'};"
+            f"QPushButton {{ background: {'rgba(34,197,94,215)' if stopped else 'rgba(239,68,68,215)'};"
             " color: white; border: none; border-radius: 6px; padding: 0 10px;"
             " font: 600 11px 'Segoe UI'; }"
         )
@@ -112,6 +114,8 @@ class Bubble(QWidget):
 
     def _compute_height(self) -> int:
         h = 42  # header
+        if self._status_line(self._model):
+            h += 20
         if self._model.why:
             h += 24
         if self._model.plan:
@@ -125,6 +129,16 @@ class Bubble(QWidget):
             h += 26
         h += 42  # bottom controls bar + padding
         return max(110, min(h, 360))
+
+    @staticmethod
+    def _status_line(m: OverlayModel) -> tuple[str, QColor] | None:
+        if m.state == "stopped":
+            return ("Parado. Clique em Retomar para continuar.", QColor(248, 113, 113))
+        if m.state == "paused":
+            return ("Pausado: você assumiu", QColor(253, 224, 71))
+        if m.notice:
+            return (f"Bloqueado: {m.notice}", QColor(248, 113, 113))
+        return None
 
     def _corner_rect(self, corner: str, w: int, h: int) -> tuple[int, int, int, int]:
         monitors = list_monitors()
@@ -145,6 +159,8 @@ class Bubble(QWidget):
 
         h = self._compute_height()
         corner = self._cfg.bubble_corner
+        if model.dodge_until > t:  # our controls were over the agent's target
+            corner = _OPPOSITE.get(corner, "top-left")
         rect = self._corner_rect(corner, _BUBBLE_W, h)
         if ghost_pos is not None:
             gx, gy = ghost_pos
@@ -210,6 +226,13 @@ class Bubble(QWidget):
         p.setPen(QColor(148, 163, 184))
         p.drawText(x, y, max_w, 18, Qt.AlignmentFlag.AlignLeft, header)
         y += 20
+
+        status = self._status_line(m)
+        if status is not None:
+            p.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
+            p.setPen(status[1])
+            p.drawText(x, y, max_w, 18, Qt.AlignmentFlag.AlignLeft, status[0])
+            y += 20
 
         if m.why:
             p.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))

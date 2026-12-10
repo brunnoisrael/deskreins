@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import atexit
 import ctypes
+import logging
 from ctypes import wintypes
 import os
 import queue
@@ -22,6 +23,8 @@ from .border import BorderSet
 from .bubble import Bubble
 from .ghost import Ghost
 from .state import OverlayModel
+
+log = logging.getLogger(__name__)
 
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _STILL_ACTIVE = 259
@@ -54,6 +57,15 @@ def _parent_alive(ppid: int) -> bool:
         k32.CloseHandle(h)
 
 
+def stop_resume_action(run: RunState, shown: str) -> str | None:
+    """What a Stop/Resume click does. Resume only a real stop the button was already
+    showing as "Retomar"; PAUSED_USER (set by the very mouse press on this button, or
+    any takeover) means the user wants it stopped, never resumed."""
+    if run is RunState.STOPPED:
+        return "resume" if shown == "stopped" else None
+    return "stop"
+
+
 def start_overlay(bus: EventBus, cfg: Config, broker: ApprovalBroker,
                   control: ControlState) -> threading.Thread:
     """Start the overlay Qt thread (daemon) and wait briefly for it to initialize."""
@@ -71,12 +83,19 @@ def start_overlay(bus: EventBus, cfg: Config, broker: ApprovalBroker,
         ghost = Ghost()
 
         def on_stop_resume() -> None:
-            if control.state in (RunState.PAUSED_USER, RunState.STOPPED):
+            act = stop_resume_action(control.state, model.state)
+            if act == "resume":
                 control.resume()
-            else:
+            elif act == "stop":
                 control.stop()
 
         bubble = Bubble(cfg, on_stop_resume, broker.answer)
+        if not all((all(w.affinity_ok for w in border.windows), bubble.affinity_ok, bubble.controls.affinity_ok,
+                    ghost.affinity_ok)):
+            # The overlay would show up in the agent's screenshots: say so loudly.
+            log.warning("overlay could not be excluded from screen capture "
+                        "(SetWindowDisplayAffinity failed); screenshots may include it")
+            bus.publish("state", warning="overlay visible in screenshots")
 
         def sync_visibility() -> None:
             now = time.time()
