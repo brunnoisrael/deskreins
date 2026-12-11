@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 import threading
 from dataclasses import dataclass
@@ -79,8 +80,14 @@ def _check_fresh(e: Element, win: WindowInfo | None) -> None:
         raise _stale("window moved since last observe; observe again")
     cx, cy = (e.rect[0] + e.rect[2]) // 2, (e.rect[1] + e.rect[3]) // 2
     at = window_at(cx, cy)
-    if at is None or (win is not None and at.hwnd != win.hwnd):
-        raise _stale("element is covered by another window; observe again")
+    if at is None:
+        raise _stale("nothing is at the element's position anymore; observe again")
+    if win is None or at.hwnd == win.hwnd or at.pid == win.pid or at.pid == os.getpid():
+        # Same app (menus, flyouts, dialogs, other windows of the process) is not "covered";
+        # our own overlay is handled by the server, which moves it out of the way.
+        return
+    raise _stale(f'element is covered by "{at.title[:60]}" ({at.exe}); call focus_window on '
+                 f'the window you want in front, or observe again')
 
 
 def resolve(target: int | dict | str, store: ObservationStore,

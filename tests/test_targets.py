@@ -98,3 +98,25 @@ def test_coordinate_bounds():
         with pytest.raises(TargetError) as ei:
             resolve(bad, st)
         assert ei.value.code == "bad_target"
+
+
+def test_popup_of_same_app_is_not_covering(monkeypatch):
+    # Edge's downloads flyout / Explorer's extra windows: other hwnd, same process.
+    flyout = WindowInfo(77, "Downloads", "msedge.exe", 9, (0, 0, 300, 300), False, 0)
+    st, _, _ = _setup(monkeypatch, at=flyout)
+    assert resolve(3, st).point == (30, 20)
+
+
+def test_own_overlay_is_left_to_the_server(monkeypatch):
+    import os
+    overlay = WindowInfo(88, "", "python.exe", os.getpid(), (0, 0, 300, 300), False, 0)
+    st, _, _ = _setup(monkeypatch, at=overlay)
+    assert resolve(3, st).point == (30, 20)
+
+
+def test_covered_message_names_the_window(monkeypatch):
+    other = WindowInfo(6, "Chat", "whatsapp.exe", 1, (0, 0, 800, 600), False, 0)
+    st, _, _ = _setup(monkeypatch, at=other)
+    with pytest.raises(TargetError) as ei:
+        resolve(3, st)
+    assert '"Chat" (whatsapp.exe)' in str(ei.value) and "focus_window" in str(ei.value)
