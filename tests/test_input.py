@@ -141,3 +141,30 @@ def test_drag_should_abort_releases_button(monkeypatch):
     assert len(moves) < 13  # stopped early
     sent.clear()
     assert input_mod.drag((0, 0), (120, 0), steps=4) is True
+
+
+def test_long_text_is_pasted_short_and_secret_are_paced(monkeypatch):
+    calls = []
+    monkeypatch.setattr(input_mod, "_paste", lambda t: calls.append(("paste", t)) or True)
+    monkeypatch.setattr(input_mod, "_type_paced", lambda t: calls.append(("paced", t)))
+    input_mod.type_text("hello world, long enough")
+    input_mod.type_text("short")
+    input_mod.type_text("a long password value", secret=True)
+    assert calls == [("paste", "hello world, long enough"), ("paced", "short"),
+                     ("paced", "a long password value")]
+
+
+def test_paste_falls_back_to_paced_when_clipboard_busy(monkeypatch):
+    calls = []
+    monkeypatch.setattr(input_mod, "_paste", lambda t: False)
+    monkeypatch.setattr(input_mod, "_type_paced", lambda t: calls.append(t))
+    input_mod.type_text("clipboard is held elsewhere")
+    assert calls == ["clipboard is held elsewhere"]
+
+
+def test_paced_typing_sends_one_character_at_a_time(monkeypatch):
+    sent = []
+    monkeypatch.setattr(input_mod, "_send", lambda evs: sent.append(len(evs)))
+    monkeypatch.setattr(input_mod, "CHAR_GAP_S", 0)
+    input_mod._type_paced("aç😀\r\n")
+    assert sent == [2, 2, 4, 2]

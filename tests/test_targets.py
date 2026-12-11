@@ -137,3 +137,16 @@ def test_unknown_name_lists_examples(monkeypatch):
         resolve("Cancela", st)
     assert ei.value.code == "bad_target"
     assert '12' in str(ei.value) and '{"x"' in str(ei.value)
+
+
+def test_duplicate_name_prefers_the_one_actionable_element(monkeypatch):
+    st, w, e = _setup(monkeypatch)
+    btn = Element(30, "Não salvar", "Button", (10, 10, 50, 30), frozenset({"invoke"}), False, True, 5)
+    lbl = Element(33, "Não salvar", "Text", (12, 12, 48, 28), frozenset(), False, True, 5)
+    st.set(Observation(ScreenMap((0, 0), 1.0, (800, 600)), {30: btn, 33: lbl}, w, 0))
+    assert resolve("não salvar", st).element == btn
+    twin = Element(31, "Não salvar", "Button", (60, 10, 90, 30), frozenset({"invoke"}), False, True, 5)
+    st.set(Observation(ScreenMap((0, 0), 1.0, (800, 600)), {30: btn, 31: twin, 33: lbl}, w, 0))
+    with pytest.raises(TargetError) as ei:
+        resolve("não salvar", st)
+    assert "ids 30, 31" in str(ei.value)

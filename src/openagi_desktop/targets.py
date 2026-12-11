@@ -64,6 +64,7 @@ class TargetError(Exception):
         self.code = code
 
 
+_ACTION_PATTERNS = frozenset({"invoke", "toggle", "select", "expand"})
 _ID_RE = re.compile(r"^\[(\d+)\]$|^(\d+)$")
 # "x:541,y:265", "541,265", "(541, 265)", "x=541 y=265"
 _COORD_RE = re.compile(
@@ -122,6 +123,9 @@ def resolve(target: int | dict | str, store: ObservationStore,
             return resolve({"x": float(c.group(1)), "y": float(c.group(2))}, store)
         else:
             named = [x for x in obs.elements.values() if x.name.strip().lower() == t.lower()]
+            acting = [x for x in named if x.patterns & _ACTION_PATTERNS]
+            if len(named) > 1 and len(acting) == 1:  # e.g. a dialog Button plus its own label Text
+                named = acting
             if len(named) == 1:
                 eid = named[0].id
             elif len(named) > 1:

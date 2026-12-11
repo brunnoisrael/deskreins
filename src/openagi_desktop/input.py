@@ -249,8 +249,48 @@ def unicode_events(text: str) -> list[INPUT]:
     return events
 
 
-def type_text(text: str) -> None:
-    _send(unicode_events(text))
+PASTE_MIN_CHARS = 9   # longer non-secret text is pasted: one atomic insert
+CHAR_GAP_S = 0.025    # WinUI apps (new Notepad) scramble characters sent faster than ~15 ms apart
+PASTE_SETTLE_S = 0.4  # the app reads the clipboard on WM_PASTE; restore only after that
+VK_V = 0x56
+
+
+def _type_paced(text: str) -> None:
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    for i, ch in enumerate(text):
+        if i:
+            time.sleep(CHAR_GAP_S)
+        _send(unicode_events(ch))
+
+
+def _paste(text: str) -> bool:
+    from . import clipboard
+    try:
+        saved = clipboard.swap_text(text)
+    except OSError:
+        return False
+    try:
+        press([VK_CONTROL, VK_V])
+        time.sleep(PASTE_SETTLE_S)
+    finally:
+        try:
+            clipboard.restore(saved)
+        except OSError:
+            pass  # the paste already happened; losing the old clipboard is not worth failing it
+    return True
+
+
+def type_text(text: str, secret: bool = False) -> None:
+    """Enter text into the focused control.
+
+    Long text is pasted (clipboard saved and restored, kept out of Win+V history); short text
+    and anything `secret` (passwords never touch the clipboard) is typed one character at a time
+    with a small gap, because several apps drop or repeat characters that arrive in a burst.
+    """
+    with _lock:
+        if not secret and len(text) >= PASTE_MIN_CHARS and _paste(text):
+            return
+        _type_paced(text)
 
 
 def release_all() -> None:

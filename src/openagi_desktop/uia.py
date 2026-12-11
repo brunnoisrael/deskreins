@@ -159,6 +159,22 @@ def _read(el, hwnd: int):
         return None
 
 
+_MIN_VISIBLE_PX = 4
+
+
+def clip_to_window(raw: list, wrect) -> list:
+    """Clip element rects to the window: a web page's elements below the viewport are reported
+    on-screen by some browsers, and their centers would land on the taskbar or another app."""
+    out = []
+    for it in raw:
+        l, t, r, b = it[2]
+        l, t, r, b = max(l, wrect[0]), max(t, wrect[1]), min(r, wrect[2]), min(b, wrect[3])
+        if r - l < _MIN_VISIBLE_PX or b - t < _MIN_VISIBLE_PX:
+            continue
+        out.append((*it[:2], (l, t, r, b), *it[3:]))
+    return out
+
+
 class Snapshot(list):
     """list[Element] plus `partial`: None, or "timeout"/"max_elements"/"budget"/"error"."""
 
@@ -182,7 +198,7 @@ def snapshot(window: WindowInfo, max_elements: int = 300, timeout_s: float = 2.0
     th.join(timeout_s)
     timed_out = th.is_alive()
     stop.set()
-    items = sorted(list(raw), key=lambda x: (x[2][1], x[2][0]))[:max_elements]
+    items = sorted(clip_to_window(raw, window.rect), key=lambda x: (x[2][1], x[2][0]))[:max_elements]
     res = Snapshot(Element(i, *it) for i, it in enumerate(items, 1))
     res.partial = "timeout" if timed_out else state.get("partial")
     return res

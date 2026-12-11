@@ -66,6 +66,7 @@ INSTRUCTIONS = (
 _AGENT_HOST_EXES = frozenset({"windowsterminal.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
                               "conhost.exe", "opencode.exe", "claude.exe", "codex.exe"})
 _SETTLE_S = 0.6  # let the UI react before the post-action check
+_LAUNCH_POLLS = 24  # x 0.25 s: how long launch waits for the new window
 _PROBE_EDGE = 160  # thumbnail size for the post-action screen comparison
 STOPPED_MSG = "stopped: user pressed stop; wait for the user"
 WAIT_MAX_S = 30.0
@@ -538,8 +539,10 @@ class _Server:
                 def act():
                     self.d.inputs.click(point[0], point[1], "left", 1)
                     # Re-check focus after clicking in case the click moved focus into a password field.
-                    self._password_gate(self.d.focused_is_password())
-                    self.d.inputs.type_text(text)
+                    focused_pwd = self.d.focused_is_password()
+                    self._password_gate(focused_pwd)
+                    secret = focused_pwd or (res.element is not None and res.element.is_password)
+                    self.d.inputs.type_text(text, secret=secret)
                 self._do("type", point, win, act, recheck=recheck)
                 return f"ok: typed {len(text)} chars into {self._desc(res)}"
             win = self.d.wins.foreground()
@@ -548,7 +551,9 @@ class _Server:
             def recheck_fg() -> None:
                 self._password_gate(self.d.focused_is_password())
                 self._same_foreground(win)
-            self._do("type", None, win, lambda: self.d.inputs.type_text(text), recheck=recheck_fg)
+            self._do("type", None, win,
+                     lambda: self.d.inputs.type_text(text, secret=self.d.focused_is_password()),
+                     recheck=recheck_fg)
             return f"ok: typed {len(text)} chars into the focused window ({win.exe})"
         # Typed text is always treated as sensitive: we cannot reliably know what it is.
         return self._act("type", why, {"text": text, "target": target}, go, sensitive=True)
@@ -645,12 +650,27 @@ class _Server:
             exe, launch_arg = parts
             synthetic = WindowInfo(0, app, exe, 0, (0, 0, 0, 0), False, 0)
             self._authorize("launch", synthetic)
+            before = self._fg_hwnd()
             try:
                 pid = self._do("launch", None, synthetic, lambda: self.d.wins.launch(launch_arg))
             except OSError as e:
                 raise _Refused(f"failed: cannot launch {app!r}: {e}") from None
-            return f"ok: launched {app} (pid {pid or 'unknown'}); observe after it opens"
+            # Slow apps: wait for a new front window so the "after" line names the app, not
+            # the old window (a weak model reads that as "launch failed" and launches again).
+            for _ in range(_LAUNCH_POLLS):
+                if self._fg_hwnd() not in (before, None):
+                    return f"ok: launched {app} (pid {pid or 'unknown'}); its window is in front"
+                self.d.sleep(0.25)
+            return (f"ok: launched {app} (pid {pid or 'unknown'}); no new window yet, it may still "
+                    f"be loading: wait, then observe (do not launch it again)")
         return self._act("launch", why, {"app": app}, go)
+
+    def _fg_hwnd(self) -> int | None:
+        try:
+            fg = self.d.wins.foreground()
+        except Exception:
+            return None
+        return fg.hwnd if fg is not None else None
 
     def wait(self, seconds: float, why: str) -> str:
         def go() -> str:
@@ -706,8 +726,9 @@ class _Server:
         async def type_(text: str, why: str, target: Target | None = None,
                         obs: int | None = None) -> str:
             """Type text (any Unicode, accents included) in any app. With `target`, clicks it
-            first; otherwise types into the focused window. Typing into a password field first
-            asks the user to confirm in the overlay."""
+            first; otherwise types into the focused window. Long text is pasted in one go (the
+            user's clipboard is restored after). Typing into a password field first asks the
+            user to confirm in the overlay."""
             return await s._run(s.type_, text, why, target, obs)
 
         @tool(name="key")

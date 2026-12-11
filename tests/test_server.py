@@ -55,8 +55,9 @@ class FakeInputs:
     def press(self, vks):
         self.calls.append(("press", list(vks)))
 
-    def type_text(self, text):
+    def type_text(self, text, secret=False):
         self.calls.append(("type", text))
+        self.secret = secret
 
     def release_all(self):
         pass
@@ -690,3 +691,14 @@ async def test_observe_points_away_from_the_agent_terminal(app, deps):
     deps.wins.fg = NOTEPAD
     r = await call(app, "observe", {})
     assert "front window only" in r and "note: the front window" not in r
+
+
+
+async def test_launch_waits_for_the_new_window_and_says_so(app, deps):
+    r = await call(app, "launch", {"app": "notepad", "why": "x"})  # front window never changes
+    assert "do not launch it again" in r, r
+    deps.slept.clear()
+    real = deps.wins.launch
+    deps.wins.launch = lambda arg: (real(arg), setattr(deps.wins, "fg", TERMINAL))[0]
+    r = await call(app, "launch", {"app": "notepad", "why": "x"})
+    assert "its window is in front" in r, r
