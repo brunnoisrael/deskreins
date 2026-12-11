@@ -62,6 +62,9 @@ INSTRUCTIONS = (
     "adjust and retry; only stopped, denied and blocked mean stop and tell the user why. "
     "Typing into a password field first asks the user in the overlay."
 )
+# Terminals and AI chat apps: when one is in front, it is the agent's own host window.
+_AGENT_HOST_EXES = frozenset({"windowsterminal.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+                              "conhost.exe", "opencode.exe", "claude.exe", "codex.exe"})
 _SETTLE_S = 0.6  # let the UI react before the post-action check
 _PROBE_EDGE = 160  # thumbnail size for the post-action screen comparison
 STOPPED_MSG = "stopped: user pressed stop; wait for the user"
@@ -264,6 +267,13 @@ class _Server:
                              + (" elevated" if w.elevated else ""))
         except Exception as e:
             lines.append(f"(window list failed: {e})")
+        if win is not None and win.exe.lower() in _AGENT_HOST_EXES:
+            lines.append(f"note: the front window is {win.exe}, the terminal/chat that runs an AI "
+                         "agent, not the app to operate. focus_window the app you need, then "
+                         "observe.")
+        else:
+            lines.append("[ids] are from the front window only; to work in another listed "
+                         "window: focus_window it, then observe.")
         text = "\n".join(lines) + self._maybe_save(img, "observe", gen)
         self.d.bus.publish("observation", obs=gen, window=win.exe if win else None,
                            elements=len(visible))
@@ -356,9 +366,11 @@ class _Server:
         exe = window.exe if window is not None else "?"
         reason = dec.reason
         if reason == "elevated":
-            raise _Refused(f"blocked: elevated ({exe} runs as administrator and Windows drops input "
-                           "sent to it from a non-admin process; ask the user to do this step, "
-                           "or to restart the MCP client as administrator)")
+            raise _Refused(f"blocked: elevated (this {exe} window runs as administrator and Windows "
+                           "drops input sent to it from a non-admin process; ask the user to do "
+                           "this step, or close the app and open it again normally (not as "
+                           "administrator, e.g. with launch), then retry. This applies only to "
+                           "this running window, not to the app in general)")
         if reason == "denied":
             raise _Refused(f"blocked: {exe} is in the owner's denied_apps list; ask the user")
         if reason == "no_window":

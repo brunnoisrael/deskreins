@@ -8,7 +8,8 @@ The desktop tools (`observe`, `screenshot`, `zoom`, `click`, `type`, `key`, `scr
 
 ## When
 1. If a direct route exists (CLI, API, config file, a dedicated tool or MCP), use it. Installing software on Windows: `winget install --id <Id> -e --accept-package-agreements --accept-source-agreements` in the shell (e.g. `KiCad.KiCad`) beats clicking through a browser.
-2. Otherwise, for anything that needs the real screen (native apps, a site in the user's own browser and session, dialogs, settings, visual checks), call the `subagent` tool with agent `desktop`.
+2. Work inside an app (a design, drawing or document in its own editor, settings, dialogs, a site in the user's browser and session, visual checks): call the `subagent` tool with agent `desktop` and give it the whole task, not just "observe".
+3. Never hand-write an app's own file format by guessing (e.g. .kicad_sch). Copy a real sample the app made and validate with its CLI, or build it in the app via the subagent. If the same attempt failed twice, switch route instead of repeating it.
 
 ## How to delegate
 Write the prompt as a small contract:

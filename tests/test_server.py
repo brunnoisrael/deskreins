@@ -681,3 +681,12 @@ async def test_after_line_window_change_is_never_no_change(app, deps):
     deps.inputs.click = lambda *a: setattr(deps.wins, "fg", UNKNOWN)  # new window, same pixels
     r = await call(app, "click", {"target": 2, "why": "open"})
     assert "[changed]" in r and "NO visible change" not in r
+
+
+async def test_observe_points_away_from_the_agent_terminal(app, deps):
+    deps.wins.fg = TERMINAL
+    r = await call(app, "observe", {})
+    assert "note: the front window is windowsterminal.exe" in r and "focus_window" in r
+    deps.wins.fg = NOTEPAD
+    r = await call(app, "observe", {})
+    assert "front window only" in r and "note: the front window" not in r
