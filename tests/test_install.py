@@ -121,3 +121,18 @@ def test_claude_code_agent_reuses_desktop_prompt(tmp_path):
     txt = (tmp_path / ".claude/agents/desktop.md").read_text()
     assert txt.startswith("---\nname: desktop\ndescription: \"Use proactively")
     assert "## Finishing work" in txt and "mcp__openagi-desktop__click" in txt
+
+
+def test_opencode_always_on_instructions(tmp_path):
+    install_opencode(tmp_path, "project")
+    cfg = json5_load((tmp_path / "opencode.jsonc").read_text())
+    assert cfg["instructions"] == [".opencode/openagi-desktop.md"]
+    txt = (tmp_path / ".opencode/openagi-desktop.md").read_text(encoding="utf-8")
+    assert "winget install" in txt and "desktop" in txt and "not permanent" in txt
+    install_opencode(tmp_path, "project")  # idempotent
+    assert json5_load((tmp_path / "opencode.jsonc").read_text())["instructions"] == [
+        ".opencode/openagi-desktop.md"]
+    uninstall_opencode(tmp_path, "project")
+    cfg = json5_load((tmp_path / "opencode.jsonc").read_text())
+    assert "instructions" not in cfg
+    assert not (tmp_path / ".opencode/openagi-desktop.md").exists()

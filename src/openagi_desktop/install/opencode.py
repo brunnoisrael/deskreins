@@ -35,6 +35,15 @@ def _paths(root: Path, scope: str) -> tuple[Path, Path, Path]:
     raise ValueError(f"unknown scope: {scope!r}")
 
 
+def _instructions(root: Path, scope: str) -> tuple[Path, str]:
+    """Always-on note for the main agent (it never loads the skill by itself): the file and
+    the entry to put in the config's `instructions` list."""
+    if scope == "global":
+        f = Path.home() / ".config" / "opencode" / "openagi-desktop.md"
+        return f, str(f)
+    return root / ".opencode" / "openagi-desktop.md", ".opencode/openagi-desktop.md"
+
+
 def install_opencode(root: Path, scope: str = "project") -> list[Path]:
     cfg_path, agent_path, skill_path = _paths(root, scope)
     cfg, had_comments = load_jsonc_config(cfg_path)
@@ -48,11 +57,16 @@ def install_opencode(root: Path, scope: str = "project") -> list[Path]:
     perms = expect(cfg, "permissions", list, cfg_path)
     if _DENY_RULE not in perms:
         perms.append(dict(_DENY_RULE))
+    instr_path, instr_entry = _instructions(root, scope)
+    instr = expect(cfg, "instructions", list, cfg_path)
+    if instr_entry not in instr:
+        instr.append(instr_entry)
 
     written: list[Path] = []
     written.append(save_json_config(cfg_path, cfg, had_comments))
     written.append(write_managed(agent_path, load_template("desktop_agent.md")))
     written.append(write_managed(skill_path, load_template("SKILL.md")))
+    written.append(write_managed(instr_path, load_template("always_on.md")))
     return written
 
 
@@ -74,8 +88,15 @@ def uninstall_opencode(root: Path, scope: str = "project") -> list[Path]:
             cfg["permissions"] = [p for p in perms if p != _DENY_RULE]
             prune_empty(cfg, "permissions")
             changed = True
+        instr_path, instr_entry = _instructions(root, scope)
+        instr = cfg.get("instructions")
+        if isinstance(instr, list) and instr_entry in instr:
+            cfg["instructions"] = [i for i in instr if i != instr_entry]
+            prune_empty(cfg, "instructions")
+            changed = True
         if changed:
             save_json_config(cfg_path, cfg, had_comments)
+    remove_managed(_instructions(root, scope)[0], removed)
     remove_managed(agent_path, removed)
     remove_managed(skill_path, removed)
     return removed
