@@ -65,6 +65,10 @@ class TargetError(Exception):
 
 
 _ID_RE = re.compile(r"^\[(\d+)\]$|^(\d+)$")
+# "x:541,y:265", "541,265", "(541, 265)", "x=541 y=265"
+_COORD_RE = re.compile(
+    r"^\(?\s*(?:x\s*[:=]\s*)?(-?\d+(?:\.\d+)?)\s*[,; ]\s*(?:y\s*[:=]\s*)?(-?\d+(?:\.\d+)?)\s*\)?$",
+    re.IGNORECASE)
 
 
 def _stale(msg: str = "element is stale; observe again") -> TargetError:
@@ -110,11 +114,24 @@ def resolve(target: int | dict | str, store: ObservationStore,
     if isinstance(target, int) and not isinstance(target, bool):
         eid = target
     elif isinstance(target, str):
-        m = _ID_RE.match(target.strip())
+        t = target.strip()
+        m = _ID_RE.match(t)
         if m:
             eid = int(m.group(1) or m.group(2))
+        elif (c := _COORD_RE.match(t)) is not None:
+            return resolve({"x": float(c.group(1)), "y": float(c.group(2))}, store)
+        else:
+            named = [x for x in obs.elements.values() if x.name.strip().lower() == t.lower()]
+            if len(named) == 1:
+                eid = named[0].id
+            elif len(named) > 1:
+                ids = ", ".join(str(x.id) for x in named[:8])
+                raise TargetError("bad_target", f"{len(named)} elements are named {t!r} (ids "
+                                  f"{ids}); pass the id")
     if eid is None:
-        raise TargetError("bad_target", f"unsupported target: {target!r}")
+        raise TargetError("bad_target", f"unsupported target: {target!r}; use an element id "
+                          'from observe (e.g. 12) or a point {"x": 540, "y": 265} in '
+                          "screenshot coordinates")
     e = obs.elements.get(eid)
     if e is None:
         raise _stale("element id is not from the latest observation; observe again")

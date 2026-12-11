@@ -664,7 +664,7 @@ async def test_after_line_reports_no_change_and_change(app, deps):
 
     def capture(region=None, monitor=None, max_edge=1568):
         shot = orig(region, monitor, max_edge)
-        if max_edge == 64:
+        if max_edge == server_mod._PROBE_EDGE:
             state["n"] += 1
             if state["n"] % 2 == 0:  # the "after" probe
                 shot.image.paste((0, 0, 0), (0, 0, 40, 40))
@@ -674,3 +674,10 @@ async def test_after_line_reports_no_change_and_change(app, deps):
     deps.inputs.click = lambda *a: setattr(deps.wins, "fg", UNKNOWN)
     r = await call(app, "click", {"target": 2, "why": "open Paint"})
     assert '"Paint" (mspaint.exe) [changed]' in r and "screen changed" in r
+
+
+async def test_after_line_window_change_is_never_no_change(app, deps):
+    await call(app, "observe", {})
+    deps.inputs.click = lambda *a: setattr(deps.wins, "fg", UNKNOWN)  # new window, same pixels
+    r = await call(app, "click", {"target": 2, "why": "open"})
+    assert "[changed]" in r and "NO visible change" not in r

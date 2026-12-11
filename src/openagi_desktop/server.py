@@ -62,7 +62,8 @@ INSTRUCTIONS = (
     "adjust and retry; only stopped, denied and blocked mean stop and tell the user why. "
     "Typing into a password field first asks the user in the overlay."
 )
-_SETTLE_S = 0.3  # let the UI react before the post-action check
+_SETTLE_S = 0.6  # let the UI react before the post-action check
+_PROBE_EDGE = 160  # thumbnail size for the post-action screen comparison
 STOPPED_MSG = "stopped: user pressed stop; wait for the user"
 WAIT_MAX_S = 30.0
 _BUTTONS = ("left", "right", "middle")
@@ -424,7 +425,7 @@ class _Server:
         except Exception:
             fg = None
         try:
-            thumb = self.d.capture.capture(None, None, 64).image.convert("L")
+            thumb = self.d.capture.capture(None, None, _PROBE_EDGE).image.convert("L")
         except Exception:
             thumb = None
         return (fg, thumb)
@@ -437,12 +438,13 @@ class _Server:
             fg0, th0 = before
             fg1, th1 = self._probe()
             parts = []
+            win_changed = fg1 is not None and _hwnd(fg1) != _hwnd(fg0)
             if fg1 is not None:
                 parts.append(f'front window "{_clean(fg1.title, 60)}" ({fg1.exe})'
-                             + (" [changed]" if _hwnd(fg1) != _hwnd(fg0) else ""))
+                             + (" [changed]" if win_changed else ""))
             if th0 is not None and th1 is not None:
-                changed = th0.size != th1.size or (
-                    ImageStat.Stat(ImageChops.difference(th0, th1)).mean[0] > 0.5)
+                changed = win_changed or th0.size != th1.size or (
+                    ImageStat.Stat(ImageChops.difference(th0, th1)).mean[0] > 0.3)
                 parts.append("screen changed; observe to check the result" if changed else
                              "NO visible change on screen: the action may have done nothing; "
                              "observe, then try another way (keyboard shortcut, other target)")

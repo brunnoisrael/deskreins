@@ -120,3 +120,20 @@ def test_covered_message_names_the_window(monkeypatch):
     with pytest.raises(TargetError) as ei:
         resolve(3, st)
     assert '"Chat" (whatsapp.exe)' in str(ei.value) and "focus_window" in str(ei.value)
+
+
+def test_lenient_string_targets(monkeypatch):
+    st, _, e = _setup(monkeypatch)
+    for s in ("x:10,y:5", "10,5", "(10, 5)", "x=10 y=5", "10 5"):
+        assert resolve(s, st).point == (10, 5), s
+    # element by its visible name (case-insensitive, unique)
+    r = resolve("save", st)
+    assert r.element == e and r.point == (30, 20)
+
+
+def test_unknown_name_lists_examples(monkeypatch):
+    st, _, _ = _setup(monkeypatch)
+    with pytest.raises(TargetError) as ei:
+        resolve("Cancela", st)
+    assert ei.value.code == "bad_target"
+    assert '12' in str(ei.value) and '{"x"' in str(ei.value)
