@@ -395,7 +395,7 @@ class _Server:
         except Exception as e:  # never raise into the MCP layer
             log.exception("tool %s failed", tool)
             result = f"error: {type(e).__name__}: {e}"
-        bus.publish("action_done", tool=tool, ok=ok, summary=result)
+        bus.publish("action_done", tool=tool, ok=ok, summary=result, why=str(why))
         self.d.log.write(tool, str(why), args, result, sensitive=sensitive)
         return result
 

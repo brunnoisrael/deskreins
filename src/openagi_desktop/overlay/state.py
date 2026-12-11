@@ -11,8 +11,14 @@ from ..events import Event
 _STICKY_STATES = frozenset({"paused", "stopped"})
 # ControlState publishes state{run=...}; map it to the overlay state names.
 _RUN_TO_STATE = {"stopped": "stopped", "paused_user": "paused"}
-_IDLE_HIDE_S = 4.0
+# Between two tool calls the model may think for a minute: the overlay stays up (showing
+# "pensando") for the whole session instead of blinking off and on at every step.
+ACTIVE_S = 4.0  # an action this recent means the agent is working right now
+SESSION_HOLD_S = 90.0  # idle this long ends the session: the overlay fades out
 _DODGE_HOLD_S = 15.0
+# Refusals the agent simply adjusts to and retries: not worth alarming the user.
+_RETRY_CODES = frozenset({"stale_target", "bad_target", "bad_args", "bad_keys", "not_found",
+                          "timeout", "paused", "no_observation", "busy"})
 
 
 @dataclass
@@ -58,7 +64,8 @@ class OverlayModel:
                 self.target_app = str(d["app"])
             self.last_activity = ev.ts
         elif k == "action_done":
-            summary = str(d.get("summary") or d.get("tool") or "")
+            # the agent's own one-line "why" reads better than the raw tool result
+            summary = str(d.get("why") or d.get("summary") or d.get("tool") or "").strip()
             self.trail.append((summary, bool(d.get("ok", True))))
             self.capturing = False
             self.last_activity = ev.ts
@@ -107,4 +114,19 @@ class OverlayModel:
             return False
         if self.state in _STICKY_STATES or self.pending_approval is not None:
             return True
-        return self.last_activity > 0.0 and (now - self.last_activity) <= _IDLE_HIDE_S
+        return self.last_activity > 0.0 and (now - self.last_activity) <= SESSION_HOLD_S
+
+    def activity(self, now: float) -> str:
+        """What the overlay says the agent is doing: stopped, paused, approval, refused,
+        observing, acting or thinking (between steps)."""
+        if self.state == "stopped":
+            return "stopped"
+        if self.state == "paused":
+            return "paused"
+        if self.pending_approval is not None:
+            return "approval"
+        if self.notice and self.notice.split(":", 1)[0].strip() not in _RETRY_CODES:
+            return "refused"
+        if self.last_activity > 0.0 and now - self.last_activity <= ACTIVE_S:
+            return "observing" if self.state == "observing" else "acting"
+        return "thinking"

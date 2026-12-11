@@ -16,7 +16,7 @@ class Config:
     confirm_password_typing: bool = True  # ask in the overlay before typing into a password field
     stop_hotkey: str = "ctrl+alt+pause"
     bubble_corner: str = "bottom-right"
-    bubble_opacity: float = 0.82
+    bubble_opacity: float = 0.92
     max_image_edge: int = 1568
     screenshot_to_file: bool = False
     log_level: str = "info"

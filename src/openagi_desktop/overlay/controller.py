@@ -1,17 +1,17 @@
 """Qt overlay thread consuming EventBus, with idle-hide and parent-process watchdog."""
 from __future__ import annotations
 
-import atexit
 import ctypes
 import logging
-from ctypes import wintypes
+import math
 import os
 import queue
 import sys
 import threading
 import time
+from ctypes import wintypes
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QApplication
 
 from ..config import Config
@@ -23,6 +23,7 @@ from .border import BorderSet
 from .bubble import Bubble
 from .ghost import Ghost
 from .state import OverlayModel
+from .style import CYAN, LOOK, RGB, approach, approach_rgb
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +67,45 @@ def stop_resume_action(run: RunState, shown: str) -> str | None:
     return "stop"
 
 
+class Animator:
+    """Frame-by-frame animation state of the overlay (pure, no Qt). Every value glides to
+    its target, so state changes never show up as blinks."""
+
+    FADE_IN_S = 0.10
+    FADE_OUT_S = 0.30
+
+    def __init__(self) -> None:
+        self.presence = 0.0
+        self.intensity = 0.6
+        self.breath = 1.0
+        self.tone: RGB = CYAN
+        self.tone_mix = 0.0
+        self.phase = 0.0
+        self.speed = 1.0 / 12.0
+
+    @property
+    def level(self) -> float:
+        return self.intensity * self.breath
+
+    def step(self, model: OverlayModel, now: float, dt: float) -> None:
+        dt = max(0.0, min(dt, 0.1))
+        target = 1.0 if model.visible(now) else 0.0
+        tau = self.FADE_IN_S if target > self.presence else self.FADE_OUT_S
+        self.presence = approach(self.presence, target, dt, tau)
+        if abs(self.presence - target) < 0.004:
+            self.presence = target
+        act = model.activity(now)
+        tone, intensity = LOOK.get(act, (None, 0.6))
+        if tone is not None:
+            self.tone = approach_rgb(self.tone, tone, dt, 0.2)
+        self.tone_mix = approach(self.tone_mix, 1.0 if tone is not None else 0.0, dt, 0.35)
+        self.intensity = approach(self.intensity, intensity, dt, 0.45)
+        self.breath = 0.88 + 0.12 * math.sin(now * 2.0 * math.pi / 3.4)
+        busy = act in ("acting", "observing")
+        self.speed = approach(self.speed, 1.0 / (6.0 if busy else 14.0), dt, 0.8)
+        self.phase = (self.phase + dt * self.speed) % 1.0
+
+
 def start_overlay(bus: EventBus, cfg: Config, broker: ApprovalBroker,
                   control: ControlState) -> threading.Thread:
     """Start the overlay Qt thread (daemon) and wait briefly for it to initialize."""
@@ -97,35 +137,42 @@ def start_overlay(bus: EventBus, cfg: Config, broker: ApprovalBroker,
                         "(SetWindowDisplayAffinity failed); screenshots may include it")
             bus.publish("state", warning="overlay visible in screenshots")
 
-        def sync_visibility() -> None:
-            now = time.time()
-            vis = model.visible(now)
-            gpos = ghost.center_physical() if ghost.isVisible() else None
-            bubble.update_state(model, ghost_pos=gpos, now=now)
-            if vis:
-                border.show()
-                border.set_active(model.state in ("observing", "acting", "waiting"))
-            else:
-                border.hide()
-                ghost.hide()
+        anim = Animator()
+        last = [time.monotonic()]
 
-        def poll_bus() -> None:
+        def frame() -> None:
+            """One frame (~60 fps): drain events, glide the animation, repaint."""
             try:
-                changed = False
                 while True:
                     try:
                         ev = q.get_nowait()
                     except queue.Empty:
                         break
-                    changed = True
                     model.apply(ev)
                     if ev.kind == "action_started" and ev.data.get("point"):
                         pt = ev.data["point"]
                         ghost.move_to(int(pt[0]), int(pt[1]))
                     elif ev.kind == "action_done" and ev.data.get("tool") in ("click", "drag"):
                         ghost.trigger_click(bool(ev.data.get("ok", True)))
-                if changed or model.last_activity > 0:
-                    sync_visibility()
+                mono = time.monotonic()
+                dt, last[0] = mono - last[0], mono
+                now = time.time()
+                was = anim.presence
+                anim.step(model, now, dt)
+                if anim.presence <= 0.0:
+                    if was > 0.0 or bubble.isVisible():
+                        border.hide()
+                        ghost.hide()
+                        bubble.update_state(model, now=now, presence=0.0)
+                    return
+                border.show()
+                border.set_visual(anim.phase, anim.presence, anim.level, anim.tone, anim.tone_mix)
+                ghost.set_presence(anim.presence)
+                ghost.tick()
+                gpos = ghost.center_physical() if ghost.isVisible() else None
+                bubble.update_state(model, ghost_pos=gpos, now=now, presence=anim.presence,
+                                    dt=dt, phase=anim.phase, tone=anim.tone,
+                                    tone_mix=anim.tone_mix)
             except RuntimeError:
                 pass
 
@@ -142,10 +189,11 @@ def start_overlay(bus: EventBus, cfg: Config, broker: ApprovalBroker,
             except Exception:
                 pass
 
-        poll_timer = QTimer()
-        poll_timer.setInterval(30)
-        poll_timer.timeout.connect(poll_bus)
-        poll_timer.start()
+        frame_timer = QTimer()
+        frame_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        frame_timer.setInterval(16)
+        frame_timer.timeout.connect(frame)
+        frame_timer.start()
 
         wd_timer = QTimer()
         wd_timer.setInterval(1000)
