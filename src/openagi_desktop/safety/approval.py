@@ -1,31 +1,30 @@
-"""Blocking approval requests answered by the overlay."""
+"""Blocking confirmations answered by the user in the overlay (never by the model)."""
 from __future__ import annotations
 
 import threading
 import uuid
 
 from ..events import EventBus
-from .policy import AppPolicy
 
 _ANSWERS = {"once", "always", "deny"}
 
 
 class ApprovalBroker:
-    def __init__(self, bus: EventBus, policy: AppPolicy) -> None:
+    def __init__(self, bus: EventBus, policy: object | None = None) -> None:
         self._bus = bus
-        self._policy = policy
         self._pending: dict[str, tuple[threading.Event, list[str]]] = {}
         self._lock = threading.Lock()
 
-    def request(self, exe: str, timeout_s: float = 30.0) -> str:
-        if not exe or not exe.strip():
+    def ask(self, prompt: str, timeout_s: float = 30.0) -> str:
+        """Show `prompt` with Uma vez / Sempre / Negar and wait. Returns once|always|deny|timeout."""
+        if not prompt or not prompt.strip():
             return "deny"
         rid = uuid.uuid4().hex
         ev, box = threading.Event(), []
         with self._lock:
             self._pending[rid] = (ev, box)
         try:
-            self._bus.publish("approval_request", exe=exe, request_id=rid)
+            self._bus.publish("approval_request", prompt=prompt, request_id=rid)
             if not ev.wait(timeout_s):
                 with self._lock:
                     late = bool(box)
@@ -38,12 +37,6 @@ class ApprovalBroker:
         finally:
             with self._lock:
                 self._pending.pop(rid, None)
-        if ans == "once":
-            self._policy.allow_once(exe)
-        elif ans == "always":
-            self._policy.allow_always(exe)
-        else:
-            self._policy.deny(exe)
         return ans
 
     def answer(self, request_id: str, answer: str) -> None:

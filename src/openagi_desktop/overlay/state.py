@@ -25,7 +25,7 @@ class OverlayModel:
     target_app: str = ""
     started_at: float | None = None
     trail: deque[tuple[str, bool]] = field(default_factory=lambda: deque(maxlen=5))
-    pending_approval: tuple[str, str] | None = None  # (request_id, exe)
+    pending_approval: tuple[str, str] | None = None  # (request_id, prompt)
     last_activity: float = 0.0
     capturing: bool = False
     lease: str = "released"  # held|released|busy
@@ -72,7 +72,7 @@ class OverlayModel:
         elif k == "overlay_dodge":
             self.dodge_until = ev.ts + _DODGE_HOLD_S
         elif k == "approval_request":
-            self.pending_approval = (str(d["request_id"]), str(d["exe"]))
+            self.pending_approval = (str(d["request_id"]), str(d.get("prompt") or d.get("exe", "")))
             self.state = "waiting"
             self.last_activity = ev.ts
         elif k == "approval_answer":

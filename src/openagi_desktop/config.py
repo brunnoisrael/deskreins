@@ -11,8 +11,9 @@ import tomli_w
 
 @dataclass
 class Config:
-    allowed_apps: set[str] = field(default_factory=set)
-    denied_apps: set[str] = field(default_factory=set)
+    allowed_apps: set[str] = field(default_factory=set)  # unused since v0.2: every app is allowed
+    denied_apps: set[str] = field(default_factory=set)  # apps the agent must never touch
+    confirm_password_typing: bool = True  # ask in the overlay before typing into a password field
     stop_hotkey: str = "ctrl+alt+pause"
     bubble_corner: str = "bottom-right"
     bubble_opacity: float = 0.82

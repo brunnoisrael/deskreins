@@ -62,15 +62,16 @@ def install_claude_code(root: Path, scope: str = "project") -> list[Path]:
     if _DENY_TOOL not in deny:
         deny.append(_DENY_TOOL)
 
+    tpl = load_template("desktop_agent.md")
+    _, front, body = tpl.split("---", 2)
+    desc = next(ln.split(":", 1)[1].strip() for ln in front.splitlines()
+                if ln.startswith("description:"))
     agent_md = (
         "---\n"
         "name: desktop\n"
-        "description: Owns ALL desktop/screen tools on the user's Windows PC. Delegate GUI tasks here.\n"
+        f"description: {desc}\n"
         f"tools: {_AGENT_TOOLS}\n"
-        "---\n"
-        "You control the user's Windows desktop through the openagi-desktop MCP tools.\n"
-        "Every action requires `why` (one sentence: what and why).\n"
-        "Call `observe` first and re-observe after each action.\n"
+        "---\n" + body.lstrip("\n")
     )
 
     written: list[Path] = []

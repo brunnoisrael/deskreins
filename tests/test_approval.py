@@ -1,57 +1,54 @@
 import threading
 
-from openagi_desktop.config import Config
 from openagi_desktop.events import EventBus
 from openagi_desktop.safety.approval import ApprovalBroker
-from openagi_desktop.safety.policy import AppPolicy, Tier
 
 
-def test_approval_answer_and_timeout(tmp_path):
-    bus = EventBus()
-    pol = AppPolicy(Config(set(), set()), tmp_path / "c.toml")
-    br = ApprovalBroker(bus, pol)
-    q = bus.subscribe()
+def _ask_in_thread(br, prompt, timeout_s=2):
     res = []
-    t = threading.Thread(target=lambda: res.append(br.request("paint.exe", timeout_s=2)))
+    t = threading.Thread(target=lambda: res.append(br.ask(prompt, timeout_s=timeout_s)))
     t.start()
+    return t, res
+
+
+def test_ask_answer_and_timeout():
+    bus = EventBus()
+    br = ApprovalBroker(bus)
+    q = bus.subscribe()
+    t, res = _ask_in_thread(br, "Digitar no campo de senha?")
     req = q.get(timeout=1)
-    assert req.kind == "approval_request" and req.data["exe"] == "paint.exe"
+    assert req.kind == "approval_request" and req.data["prompt"] == "Digitar no campo de senha?"
     br.answer(req.data["request_id"], "once")
     t.join()
-    assert res == ["once"] and pol.tier("paint.exe") is Tier.FULL
-    assert br.request("other.exe", timeout_s=0.1) == "timeout"
-    assert pol.tier("other.exe") is Tier.UNKNOWN
+    assert res == ["once"]
+    assert br.ask("outra?", timeout_s=0.1) == "timeout"
 
 
-def test_deny_answer_and_unknown_id(tmp_path):
+def test_deny_answer_and_unknown_id():
     bus = EventBus()
-    pol = AppPolicy(Config(set(), set()), tmp_path / "c.toml")
-    br = ApprovalBroker(bus, pol)
+    br = ApprovalBroker(bus)
     q = bus.subscribe()
-    res = []
-    t = threading.Thread(target=lambda: res.append(br.request("x.exe", timeout_s=2)))
-    t.start()
+    t, res = _ask_in_thread(br, "x?")
     rid = q.get(timeout=1).data["request_id"]
     br.answer("bogus", "always")
-    br.answer(rid, "deny")
+    br.answer(rid, "nonsense")  # unknown answers count as deny
     t.join()
-    assert res == ["deny"] and pol.tier("x.exe") is Tier.DENIED
+    assert res == ["deny"]
 
 
-def test_empty_exe_request_denied_without_publish(tmp_path):
+def test_empty_prompt_denied_without_publish():
     bus = EventBus()
-    br = ApprovalBroker(bus, AppPolicy(Config(set(), set()), tmp_path / "c.toml"))
+    br = ApprovalBroker(bus)
     q = bus.subscribe()
-    assert br.request("", timeout_s=0.1) == "deny"
+    assert br.ask("", timeout_s=0.1) == "deny"
     assert q.empty()
 
 
-def test_timeout_publishes_answer_so_overlay_clears(tmp_path):
+def test_timeout_publishes_answer_so_overlay_clears():
     bus = EventBus()
-    pol = AppPolicy(Config(set(), set()), tmp_path / "c.toml")
-    br = ApprovalBroker(bus, pol)
+    br = ApprovalBroker(bus)
     q = bus.subscribe()
-    assert br.request("paint.exe", timeout_s=0.1) == "timeout"
+    assert br.ask("x?", timeout_s=0.1) == "timeout"
     kinds = []
     while not q.empty():
         ev = q.get_nowait()

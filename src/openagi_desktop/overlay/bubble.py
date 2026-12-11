@@ -269,4 +269,4 @@ class Bubble(QWidget):
             p.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
             p.setPen(QColor(253, 224, 71))
             p.drawText(x, y + 4, max_w, 20, Qt.AlignmentFlag.AlignLeft,
-                       f"Permitir que o agente use o {m.pending_approval[1]}?")
+                       m.pending_approval[1])

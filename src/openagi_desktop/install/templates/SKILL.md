@@ -1,13 +1,22 @@
 ---
 name: desktop-control
-description: Use when a request involves the user's screen or desktop - seeing what is on screen, screenshots, images returned by desktop tools, or clicking and typing in a native Windows app. Those tools are NOT in your tool list on purpose; they belong to the `desktop` subagent. Not for code, files, shell or web pages reachable by fetch.
+description: Use when a request involves the user's Windows screen - opening or operating an app or a website in a real browser, clicking, typing, filling forms, reading or checking something visually, screenshots. Those tools are NOT in your tool list on purpose; they belong to the `desktop` subagent, which has full mouse and keyboard control of every app, browsers included.
 ---
 # Desktop control
 
-The desktop tools (`observe`, `screenshot`, `zoom`, `click`, `type`, `key`, `scroll`, `drag`, `focus_window`, `launch`, `narrate`, `wait`) are deliberately hidden from you. Not finding them in your tool list or search is expected: it does NOT mean the task is impossible.
+The desktop tools (`observe`, `screenshot`, `zoom`, `click`, `type`, `key`, `scroll`, `drag`, `focus_window`, `launch`, `narrate`, `wait`) are deliberately hidden from you. Not finding them is expected: it does NOT mean the task is impossible, and browsers are NOT read-only. Never tell the user you cannot click or type in an app: delegate instead.
 
-1. If a non-GUI route clearly exists (CLI, API, config file, dedicated MCP), use it instead.
-2. Otherwise call the `subagent` tool with agent `desktop` and a plain-language goal, e.g. "Observe the screen and tell me which window is in front" or "Open Notepad and type hello". Include what "done" looks like.
-3. Use its report; continue the same sessionID if more GUI steps are needed.
+## When
+1. If a direct route exists (CLI, API, config file, a dedicated tool or MCP), use it.
+2. Otherwise, for anything that needs the real screen (native apps, a site in the user's own browser and session, dialogs, settings, visual checks), call the `subagent` tool with agent `desktop`.
 
-Never ask it to enter passwords, payment data or approve security prompts: tell the user to do those.
+## How to delegate
+Write the prompt as a small contract:
+- Goal: the full task, not just the first step ("open Edge, go to instagram.com and confirm the feed or login page is shown").
+- Done when: what must be visible on screen.
+- Limits: anything the user said not to do.
+- Report: ask for `done:`, `partial:` or `blocked:` with on-screen evidence.
+
+If it returns `partial`, continue the same session with the next step. Relay `blocked` messages to the user as they are.
+
+Passwords, payments, purchases and sending messages: the user decides; let the subagent ask, or ask the user yourself.

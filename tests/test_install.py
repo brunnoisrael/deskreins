@@ -22,7 +22,7 @@ def test_opencode_install_merges_and_uninstalls(tmp_path):
     assert {"action": "openagi-desktop_*", "resource": "*", "effect": "deny"} in cfg["permissions"]
     agent_txt = (tmp_path / ".opencode/agents/desktop.md").read_text()
     assert agent_txt.count("openagi-desktop_*") == 1
-    assert "Every action requires `why`" in agent_txt
+    assert "Every action needs `why`" in agent_txt and "browsers" in agent_txt
     assert (tmp_path / ".agents/skills/desktop-control/SKILL.md").exists()
 
     uninstall_opencode(tmp_path, "project")
@@ -114,3 +114,10 @@ def test_bad_config_gives_clear_error(tmp_path, capsys):
     (tmp_path / "opencode.jsonc").write_text('{"permissions": {"x": 1}}')
     rc = main(["install", "--client", "opencode", "--scope", "project", "--dir", str(tmp_path)])
     assert rc == 1 and "permissions" in capsys.readouterr().err
+
+
+def test_claude_code_agent_reuses_desktop_prompt(tmp_path):
+    install_claude_code(tmp_path, "project")
+    txt = (tmp_path / ".claude/agents/desktop.md").read_text()
+    assert txt.startswith("---\nname: desktop\ndescription: \"Use proactively")
+    assert "## Finishing work" in txt and "mcp__openagi-desktop__click" in txt

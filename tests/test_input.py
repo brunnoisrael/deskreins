@@ -74,15 +74,12 @@ def test_press_releases_even_on_error(monkeypatch):
     input_mod._pressed.clear()
 
 
-def test_press_refuses_forbidden(monkeypatch):
-    import pytest
-
+def test_press_sends_win_key(monkeypatch):
     sent = []
     monkeypatch.setattr(input_mod, "_send", lambda evs: sent.extend(evs))
-    for combo in ([0x5B, 0x52], [0x11, 0x1B], [0x5C]):
-        with pytest.raises(ValueError):
-            input_mod.press(combo)
-    assert sent == [] and input_mod._pressed == set()
+    input_mod.press([0x5B, 0x52])  # win+r
+    assert any(input_mod._is_keyup(e, 0x5B) for e in sent)
+    assert input_mod._pressed == set()
 
 
 def test_release_all_send_failure_keeps_state(monkeypatch):

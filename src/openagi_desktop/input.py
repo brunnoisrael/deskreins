@@ -16,7 +16,7 @@ from ctypes import wintypes
 
 from .capture import list_monitors, virtual_rect
 from .dpi import enable_dpi_awareness
-from .keys import VK_CONTROL, VK_LWIN, VK_MENU, VK_SHIFT, VK_RETURN, VK_RWIN, is_forbidden
+from .keys import VK_CONTROL, VK_LWIN, VK_MENU, VK_SHIFT, VK_RETURN, VK_RWIN
 
 INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
 KEYEVENTF_EXTENDEDKEY = 0x0001
@@ -212,11 +212,9 @@ def _scroll(px: int, py: int, direction: str, amount: int) -> None:
 def press(vks: list[int]) -> None:
     """Press keys in order, release in reverse.
 
-    Refuses forbidden combos before sending anything. Releases exactly the keys it
+    Releases exactly the keys it
     pressed, continuing past failures; re-raises the first error.
     """
-    if is_forbidden(vks):
-        raise ValueError(f"forbidden key combo: {vks}")
     errors: list[BaseException] = []
     with _lock:
         pressed_here: list[int] = []
