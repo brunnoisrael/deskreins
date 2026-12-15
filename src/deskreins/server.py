@@ -36,6 +36,7 @@ from . import windows as windows_mod
 from .actionlog import ActionLog
 from .actionlog import session_report as actionlog_session_report
 from .annotate import annotate
+from .app_discovery import resolve_installed_app
 from .bandit import ExecutionBandit
 from .compact import format_delta, image_digest, prune_elements
 from .config import Config, config_dir, load_config
@@ -177,6 +178,7 @@ class Deps:
     background_act: Callable[[tuple[int, int], str, frozenset], str | None] = uia_background_act
     invoke_menu: Callable[[int, list[str]], str | None] = uia_invoke_menu
     ocr: Callable = ocr_elements
+    resolve_app: Callable[[str], tuple[str, str] | None] = resolve_installed_app
     # True when the user has a working stop control (hotkey hooks running, or an overlay stop
     # button registered by Task 11). Without one, input-sending tools are refused.
     stop_control_available: Callable[[], bool] = lambda: False
@@ -1155,7 +1157,18 @@ class _Server:
             try:
                 pid = self._do("launch", None, synthetic, lambda: self.d.wins.launch(launch_arg))
             except OSError as e:
-                raise _Refused(f"failed: cannot launch {app!r}: {e}") from None
+                not_found = getattr(e, "errno", None) == 2 or getattr(e, "winerror", None) == 2
+                resolved = self.d.resolve_app(app) if not_found else None
+                if resolved is not None and resolved[1] != launch_arg:
+                    res_exe, res_arg = resolved
+                    res_syn = WindowInfo(0, app, res_exe, 0, (0, 0, 0, 0), False, 0)
+                    self._authorize("launch", res_syn)
+                    try:
+                        pid = self._do("launch", None, res_syn, lambda: self.d.wins.launch(res_arg))
+                    except OSError as e2:
+                        raise _Refused(f"failed: cannot launch {app!r} (resolved {res_arg!r}): {e2}") from None
+                else:
+                    raise _Refused(f"failed: cannot launch {app!r}: {e}") from None
             # Slow apps: wait for a new front window so the "after" line names the app, not
             # the old window (a weak model reads that as "launch failed" and launches again).
             for _ in range(_LAUNCH_POLLS):

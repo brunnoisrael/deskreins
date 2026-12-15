@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.4] - 2026-12-14
+
+### Improved
+- Dynamic OS app discovery for `launch` ([app_discovery.py](src/deskreins/app_discovery.py)): when a
+  bare app name (e.g. `edge`) fails with `Errno 2` / `WinError 2`, resolves it dynamically via
+  `PATH`, Windows Registry `App Paths` (`HKCU`/`HKLM`), and `shell:AppsFolder` (`Get-StartApps`)
+  without hardcoded alias tables, then re-checks `AppPolicy` before launching.
+
 ## [0.3.3] - 2026-12-14
 
 ### Improved
@@ -131,6 +139,7 @@ First public release.
 - Agents are told to ask before a final consequential step the user did not request (pay, send,
   delete permanently, accept terms).
 
+[0.3.4]: https://github.com/brunnoisrael/deskreins/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/brunnoisrael/deskreins/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/brunnoisrael/deskreins/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/brunnoisrael/deskreins/compare/v0.3.0...v0.3.1

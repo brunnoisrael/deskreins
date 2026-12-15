@@ -33,3 +33,38 @@ def test_security_hardening_invariants():
     marked = datamark("Hello\u202eWorld\u200b Test")
     assert "\u202e" not in marked and "\u200b" not in marked
     assert "\u2423" in marked
+
+
+async def test_launch_dynamic_os_app_discovery_fallback_and_policy(app, deps, monkeypatch):
+    from deskreins import app_discovery
+
+    # Test dynamic Registry + Start/AppsFolder resolution without hardcoded aliases
+    monkeypatch.setattr(app_discovery.shutil, "which", lambda _c: None)
+    monkeypatch.setattr(app_discovery, "_registry_app_paths",
+                        lambda q: [("msedge.exe", "msedge.exe")] if q == "edge" else [])
+    assert app_discovery.resolve_installed_app("edge") == ("msedge.exe", "msedge.exe")
+
+    monkeypatch.setattr(app_discovery, "_registry_app_paths", lambda q: [])
+    monkeypatch.setattr(app_discovery, "_START_APPS_CACHE", [
+        ("Microsoft Edge", "MSEdge"),
+        ("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+    ])
+    assert app_discovery.resolve_installed_app("calculator") == (
+        "microsoft.windowscalculator_8wekyb3d8bbwe!app",
+        "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+    )
+
+    # End-to-end launch fallback on Errno 2
+    launched = []
+
+    def fake_launch(arg):
+        launched.append(arg)
+        if arg == "edge.exe":
+            raise FileNotFoundError(2, "No such file", arg)
+        return 4242
+
+    deps.wins.launch = fake_launch
+    deps.resolve_app = lambda _q: ("msedge.exe", "msedge.exe")
+    r = await call(app, "launch", {"app": "edge", "why": "open browser"})
+    assert r.startswith("ok: launched edge (pid 4242)"), r
+    assert launched == ["edge.exe", "msedge.exe"]
