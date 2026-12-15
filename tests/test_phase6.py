@@ -68,3 +68,10 @@ async def test_launch_dynamic_os_app_discovery_fallback_and_policy(app, deps, mo
     r = await call(app, "launch", {"app": "edge", "why": "open browser"})
     assert r.startswith("ok: launched edge (pid 4242)"), r
     assert launched == ["edge.exe", "msedge.exe"]
+
+
+async def test_untargeted_type_refuses_non_editable_focus(app, deps):
+    deps.focused_info = lambda: ("Hyperlink", "Amazon Games", None, False)
+    r = await call(app, "type", {"text": "PlayStation", "why": "search"})
+    assert r.startswith("not_focused:"), r
+    assert deps.inputs.calls == []

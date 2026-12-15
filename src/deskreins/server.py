@@ -73,7 +73,8 @@ INSTRUCTIONS = (
     "Nothing is read-only and no app needs permission. "
     "Loop until the whole goal is done: observe -> act -> read the `after:` line and observe "
     "again -> next step. Do not stop after one step and do not claim success you have not "
-    "seen on screen. Prefer keyboard shortcuts (browser: ctrl+l, type the URL, enter). "
+    "seen on screen. To open a web page, call launch(\"https://...\") directly instead of "
+    "typing into the browser address bar. "
     "Use wait_for (a window or text to appear or go away) instead of fixed waits, set_value to "
     "fill a form field, and batch for a short sequence you can predict without looking. "
     "Pass `expect` (a text or window that should appear) on actions whose outcome you can "
@@ -240,6 +241,13 @@ def _launch_parts(app: str) -> tuple[str, str] | None:
     return exe, exe
 
 
+# Non-editable UIA roles where untargeted typing would go into the void (OSWorld focus-drift guard).
+_NON_EDITABLE_ROLES = frozenset({
+    "Button", "CheckBox", "Header", "HeaderItem", "Hyperlink", "Image", "List", "ListItem",
+    "Menu", "MenuBar", "MenuItem", "ProgressBar", "RadioButton", "ScrollBar", "Separator",
+    "Slider", "SplitButton", "StatusBar", "Tab", "TabItem", "Text", "TitleBar", "ToolBar",
+    "ToolTip", "Tree", "TreeItem", "Window",
+})
 _OK_PREFIXES = ("ok", "obs=", "zoom of", "screenshot")
 
 
@@ -1031,6 +1039,14 @@ class _Server:
             self._authorize("type", win)
 
             def recheck_fg() -> None:
+                info = self.d.focused_info()
+                if info is not None:
+                    role, name, value, _is_pwd = info
+                    if role in _NON_EDITABLE_ROLES and value is None:
+                        raise _Refused(
+                            f'not_focused: focused element is {role} "{_clean(name, 40)}", not '
+                            'a text field; observe and pass target=<id> to click and type there'
+                        )
                 self._password_gate(self.d.focused_is_password())
                 self._same_foreground(win)
             self._do("type", None, win,
@@ -1502,9 +1518,9 @@ class _Server:
         @tool(name="launch")
         async def launch(app: str, why: str, obs: int | None = None,
                          expect: str | dict | None = None) -> str:
-            """Start an application by exe name (e.g. "notepad", "msedge", "calc") or a
-            shell:AppsFolder\\... id, then observe. To open a web page, launch the browser and
-            use key "ctrl+l", type the URL, key "enter". Optional `expect` as in click."""
+            """Start an application by name (e.g. "notepad", "msedge", "calc", or a
+            shell:AppsFolder\\... id) OR open a web page directly by passing its "https://..."
+            URL (one step, no need to focus the address bar). Optional `expect` as in click."""
             return await s._run(s.launch, app, why, obs, expect)
 
         @tool(name="wait_for")

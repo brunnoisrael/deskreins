@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.5] - 2026-12-14
+
+### Improved
+- Pre-typing focus-drift guard (`type` without `target`): checks `focused_info()` and refuses
+  with `not_focused:` when focus is on a non-editable control (`Button`, `Hyperlink`, `Text`,
+  `Window`, etc.) instead of typing into the void.
+- Updated `INSTRUCTIONS` and `launch` docstring to direct agents to pass `"https://..."` URLs
+  directly to `launch` (1-step navigation) instead of `launch("msedge") -> ctrl+l -> type -> enter`.
+
 ## [0.3.4] - 2026-12-14
 
 ### Improved
@@ -139,6 +148,7 @@ First public release.
 - Agents are told to ask before a final consequential step the user did not request (pay, send,
   delete permanently, accept terms).
 
+[0.3.5]: https://github.com/brunnoisrael/deskreins/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/brunnoisrael/deskreins/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/brunnoisrael/deskreins/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/brunnoisrael/deskreins/compare/v0.3.1...v0.3.2
