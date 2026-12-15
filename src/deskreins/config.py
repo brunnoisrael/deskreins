@@ -17,6 +17,11 @@ class Config:
     confirm_consequential: bool = False  # ask before clicking Send/Pay/Delete-like buttons
     semantic_after: bool = True  # after each action, diff the front window's UI tree too
     coordinate_guard: bool = True  # refuse a coordinate click if the screen there changed
+    ocr_fallback: bool = True  # run OCR when UIA sees too few elements or a large blank Pane
+    toast_guard: bool = True  # flag/refuse actions when an unexpected new window/toast appears
+    datamark_text: bool = False  # spotlighting-style datamarking on untrusted UI/OCR text
+    compact_observe: bool = True  # prune unnamed, pattern-less decorative elements
+    delta_observe: bool = False  # opt-in MDL delta mode and image deduplication in observe
     stop_hotkey: str = "ctrl+alt+pause"
     bubble_corner: str = "bottom-right"
     bubble_opacity: float = 0.92
