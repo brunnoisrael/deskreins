@@ -115,8 +115,8 @@ def test_retry_codes_do_not_alarm_and_trail_uses_why():
     m.apply(Event("blocked", {"reason": "denied: app is in denied_apps"}, 11.0))
     assert m.activity(11.5) == "refused"
     m.apply(Event("action_done", {"tool": "click", "ok": True, "summary": "ok: left click",
-                                   "why": "Abrir o menu Arquivo"}, 12.0))
-    assert m.trail[-1] == ("Abrir o menu Arquivo", True)
+                                   "why": "Open the File menu"}, 12.0))
+    assert m.trail[-1] == ("Open the File menu", True)
 
 
 def test_animator_never_blinks_between_steps():

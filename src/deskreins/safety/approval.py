@@ -16,7 +16,7 @@ class ApprovalBroker:
         self._lock = threading.Lock()
 
     def ask(self, prompt: str, timeout_s: float = 30.0) -> str:
-        """Show `prompt` with Uma vez / Sempre / Negar and wait. Returns once|always|deny|timeout."""
+        """Show `prompt` with Allow / Always / Deny and wait. Returns once|always|deny|timeout."""
         if not prompt or not prompt.strip():
             return "deny"
         rid = uuid.uuid4().hex
