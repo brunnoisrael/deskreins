@@ -30,6 +30,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "btn.resume": "Resume",
         "hint.stop": "{hotkey} to stop",
         "prompt.password": "Allow the agent to type into a password field?",
+        "prompt.consequential": ('Allow the agent to click "{what}"? '
+                                 "This may send, pay, delete or publish something."),
     },
     "pt": {
         "title.default": "IA controlando este computador",
@@ -50,6 +52,8 @@ _STRINGS: dict[str, dict[str, str]] = {
         "btn.resume": "Retomar",
         "hint.stop": "{hotkey} para parar",
         "prompt.password": "Permitir que o agente digite em um campo de senha?",
+        "prompt.consequential": ('Permitir que o agente clique em "{what}"? '
+                                 "Isso pode enviar, pagar, apagar ou publicar algo."),
     },
 }
 LANGUAGES = tuple(_STRINGS)

@@ -214,12 +214,18 @@ def _automation():
 
 def _query_bool(fn, timeout_s: float) -> bool | None:
     """Run fn(automation) on a COM worker thread; None on error or timeout (never hangs)."""
+    out = _query(fn, timeout_s)
+    return None if out is None else bool(out)
+
+
+def _query(fn, timeout_s: float):
+    """Run fn(automation) on a COM worker thread; its result, or None on error or timeout."""
     try:
         _warm_up()
     except Exception:
         log.warning("UIA warm-up failed", exc_info=True)
         return None
-    box: list[bool] = []
+    box: list = []
 
     def work() -> None:
         import comtypes
@@ -231,9 +237,9 @@ def _query_bool(fn, timeout_s: float) -> bool | None:
         except OSError:
             pass
         try:
-            box.append(bool(fn(_automation())))
+            box.append(fn(_automation()))
         except Exception:
-            log.debug("UIA password query failed", exc_info=True)
+            log.debug("UIA query failed", exc_info=True)
         finally:
             if inited:
                 try:
@@ -262,6 +268,50 @@ def point_is_password(px: int, py: int, timeout_s: float = 1.0) -> bool | None:
 
         return ua.ElementFromPoint(uc.tagPOINT(int(px), int(py))).CurrentIsPassword
     return _query_bool(q, timeout_s)
+
+
+_VALUE_PATTERN = 10002
+_P_HAS_VALUE = 30043
+_PARENT_HOPS = 3
+
+
+def set_value(point: tuple[int, int], name: str, text: str, timeout_s: float = 3.0):
+    """Set the value of the field at physical `point` through the UIA ValuePattern (no typing,
+    no clipboard, caret position irrelevant) and read it back.
+
+    Returns ("ok", value_read_back), ("read_only", None), or None when UIA could not do it.
+    The element at the point may be a child (a caret or a label inside the edit), so the first
+    ancestor (up to a few hops) that has a value pattern is used, preferring `name`.
+    """
+    enable_dpi_awareness()
+
+    def q(ua):
+        from comtypes.gen import UIAutomationClient as uc
+
+        el = ua.ElementFromPoint(uc.tagPOINT(int(point[0]), int(point[1])))
+        walker = ua.ControlViewWalker
+        found = None
+        for _ in range(_PARENT_HOPS + 1):
+            if el is None:
+                break
+            if el.GetCurrentPropertyValue(_P_HAS_VALUE):
+                if found is None or (name and (el.CurrentName or "") == name):
+                    found = el
+                if not name or (el.CurrentName or "") == name:
+                    break
+            el = walker.GetParentElement(el)
+        if found is None:
+            return None
+        vp = found.GetCurrentPattern(_VALUE_PATTERN).QueryInterface(uc.IUIAutomationValuePattern)
+        if vp.CurrentIsReadOnly:
+            return ("read_only", None)
+        vp.SetValue(text)
+        try:
+            after = vp.CurrentValue
+        except Exception:
+            after = None
+        return ("ok", after)
+    return _query(q, timeout_s)
 
 
 def center_in_image(e: Element, shot_map: ScreenMap) -> tuple[int, int] | None:

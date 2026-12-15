@@ -731,3 +731,142 @@ async def test_refusals_are_mcp_tool_errors(app):
     assert getattr(res, "isError", False) is True
     ok = await app.call_tool("key", {"keys": "ctrl+s", "why": "save"})
     assert not getattr(ok, "isError", False)
+
+
+# ---- roadmap: wait_for, set_value, batch, consequence gate ----------------------------
+
+SEND = Element(4, "Send", "Button", (300, 300, 360, 330), frozenset({"invoke"}), False, True, 5)
+NAME = Element(5, "Name", "Edit", (400, 100, 600, 130), frozenset({"value"}), False, True, 5)
+
+
+def rich_snapshot(window, max_elements=300, timeout_s=2.0):
+    s = Snapshot([PWD, SAVE, OFF, SEND, NAME])
+    s.partial = None
+    return s
+
+
+async def test_wait_for_text_appears_after_polls(app, deps):
+    seen = iter([False, False, True])
+
+    def snap(window, max_elements=300, timeout_s=2.0):
+        s = Snapshot([SAVE] if next(seen) else [])
+        s.partial = None
+        return s
+    deps.snapshot = snap
+    r = await call(app, "wait_for", {"text": "save", "why": "wait for the dialog"})
+    assert r.startswith("ok: text 'save' appeared after 1.0 s"), r
+    assert '[2] Button "Save"' in r
+    assert deps.inputs.calls == []  # never sends input
+
+
+async def test_wait_for_window_title_and_gone(app, deps):
+    r = await call(app, "wait_for", {"window": "paint", "why": "x"})
+    assert r.startswith("ok: window 'paint' appeared"), r
+    r = await call(app, "wait_for", {"window": "paint", "gone": True, "timeout": 1, "why": "x"})
+    assert r.startswith("timeout: window 'paint' is still there after 1 s"), r
+    r = await call(app, "wait_for", {"window": "calc", "gone": True, "why": "x"})
+    assert r.startswith("ok: window 'calc' is gone"), r
+
+
+async def test_wait_for_needs_a_condition_and_times_out(app, deps):
+    assert (await call(app, "wait_for", {"why": "x"})).startswith("bad_args")
+    r = await call(app, "wait_for", {"text": "nowhere", "timeout": 2, "why": "x"})
+    assert r.startswith("timeout: text 'nowhere' did not appear after 2 s"), r
+    assert sum(deps.slept) >= 2
+
+
+async def test_set_value_reads_back(app, deps):
+    deps.snapshot = rich_snapshot
+    got = []
+    deps.set_value = lambda pt, name, text: got.append((pt, name, text)) or ("ok", text)
+    await call(app, "observe", {})
+    r = await call(app, "set_value", {"target": "Name", "text": "Ana Souza", "why": "fill"})
+    assert r.startswith('ok: [5] Edit "Name" now holds exactly the 9 chars given'), r
+    assert got == [((500, 115), "Name", "Ana Souza")]
+    deps.set_value = lambda pt, name, text: ("ok", "ANA")
+    r = await call(app, "set_value", {"target": 5, "text": "Ana", "why": "fill"})
+    assert 'now reads "ANA"' in r
+
+
+async def test_set_value_refusals(app, deps):
+    deps.snapshot = rich_snapshot
+    deps.set_value = lambda pt, name, text: None
+    await call(app, "observe", {})
+    assert (await call(app, "set_value", {"target": 1, "text": "x", "why": "x"})).startswith(
+        "bad_args: this is a password field")
+    assert (await call(app, "set_value", {"target": 2, "text": "x", "why": "x"})).startswith(
+        "not_supported")
+    assert (await call(app, "set_value", {"target": {"x": 5, "y": 5}, "text": "x",
+                                          "why": "x"})).startswith("bad_target")
+    assert (await call(app, "set_value", {"target": 5, "text": "x", "why": "x"})).startswith(
+        "failed: UI Automation could not set")
+
+
+async def test_batch_runs_in_order(app, deps):
+    await call(app, "observe", {})
+    r = await call(app, "batch", {"why": "open a page", "steps": [
+        {"tool": "key", "keys": "ctrl+l"},
+        {"tool": "type", "text": "example.com"},
+        {"tool": "key", "keys": "enter"}]})
+    assert r.startswith("ok: batch done, 3/3 steps"), r
+    assert [c[0] for c in deps.inputs.calls] == ["press", "type", "press"]
+
+
+async def test_batch_validates_everything_first(app, deps):
+    await call(app, "observe", {})
+    r = await call(app, "batch", {"why": "x", "steps": [
+        {"tool": "key", "keys": "ctrl+a"}, {"tool": "click", "target": 99}]})
+    assert r.startswith("stale_target") and "step 2" in r and "nothing was run" in r, r
+    r = await call(app, "batch", {"why": "x", "steps": [{"tool": "observe"}]})
+    assert r.startswith("bad_args: step 1 needs"), r
+    r = await call(app, "batch", {"why": "x", "steps": [{"tool": "key", "key": "a"}]})
+    assert r.startswith("bad_args: step 1 (key) does not take key"), r
+    r = await call(app, "batch", {"why": "x", "steps": [{"tool": "click"}]})
+    assert r.startswith("bad_args: step 1 (click) is missing target"), r
+    assert deps.inputs.calls == []
+
+
+async def test_batch_stops_at_first_failure(app, deps):
+    await call(app, "observe", {})
+    r = await call(app, "batch", {"why": "x", "steps": [
+        {"tool": "key", "keys": "ctrl+a"}, {"tool": "key", "keys": "nosuchkey"},
+        {"tool": "key", "keys": "enter"}]})
+    assert r.startswith("bad_keys: batch stopped at step 2/3 (key)"), r
+    assert len(deps.inputs.calls) == 1
+    res = await app.call_tool("batch", {"why": "x", "steps": [{"tool": "key", "keys": "nosuchkey"}]})
+    assert res.isError is True
+
+
+def test_consequential_names():
+    from deskreins.server import is_consequential
+    for n in ("Send", "Pay now", "Place order", "Delete", "Enviar", "Finalizar compra",
+              "Excluir arquivo", "Publicar"):
+        assert is_consequential(n), n
+    for n in ("Save", "Sender settings", "Open", "Cancel", "", "Postal code"):
+        assert not is_consequential(n), n
+
+
+async def test_consequence_gate_is_opt_in(app, deps, bus_q):
+    deps.snapshot = rich_snapshot
+    await call(app, "observe", {})
+    assert (await call(app, "click", {"target": "Send", "why": "x"})).startswith("ok")
+    assert not any(e.kind == "approval_request" for e in drain(bus_q))
+
+
+async def test_consequence_gate_asks_when_enabled(app, deps):
+    deps.cfg.confirm_consequential = True
+    deps.snapshot = rich_snapshot
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": "Send", "why": "x"})
+    assert r.startswith('timeout: nobody answered the confirmation to click "Send"'), r
+    t = _approve_in_thread(deps, answer="deny")
+    r = await call(app, "click", {"target": "Send", "why": "x"})
+    t.join(5)
+    assert r.startswith('denied: the user did not allow clicking "Send"'), r
+    assert deps.inputs.calls == []
+    t = _approve_in_thread(deps, answer="always")
+    assert (await call(app, "click", {"target": "Send", "why": "x"})).startswith("ok")
+    t.join(5)
+    assert (await call(app, "click", {"target": "Send", "why": "x"})).startswith("ok")  # remembered
+    assert (await call(app, "click", {"target": "Save", "why": "x"})).startswith("ok")  # not gated
+    assert len(deps.inputs.calls) == 3
