@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-12-14
 
 ### Added
 - `wait_for`: waits until a window or a text (in a title or a UI element) appears, or with `gone`
@@ -60,5 +60,5 @@ First public release.
 - Agents are told to ask before a final consequential step the user did not request (pay, send,
   delete permanently, accept terms).
 
-[0.2.0]: https://github.com/brunnoisrael/deskreins/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/brunnoisrael/deskreins/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/brunnoisrael/deskreins/releases/tag/v0.1.0
