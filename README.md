@@ -9,7 +9,7 @@
   <a href="https://pypi.org/project/deskreins/"><img alt="PyPI" src="https://img.shields.io/pypi/v/deskreins?color=818CF8&label=pypi"></a>
   <a href="https://pypi.org/project/deskreins/"><img alt="Python" src="https://img.shields.io/pypi/pyversions/deskreins?color=38BDF8"></a>
   <a href="https://github.com/brunnoisrael/deskreins/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/brunnoisrael/deskreins/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.brunnoisrael/deskreins"><a href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.brunnoisrael/deskreins"><img alt="MCP Registry" src="https://img.shields.io/badge/MCP%20Registry-listed-C084FC"></a></a>
+  <a href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.brunnoisrael/deskreins"><img alt="MCP Registry" src="https://img.shields.io/badge/MCP%20Registry-listed-C084FC"></a>
   <img alt="Windows 10 | 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2DD4BF">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-64748B"></a>
 </p>
@@ -19,19 +19,23 @@
   <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-subagent-D97757?logo=anthropic&logoColor=white">
   <img alt="Codex" src="https://img.shields.io/badge/Codex%20CLI-skill-111827">
   <img alt="opencode" src="https://img.shields.io/badge/opencode-subagent-0EA5E9">
-  <img alt="Gemini CLI" src="https://img.shields.io/badge/Gemini%20CLI-MCP-4285F4?logo=googlegemini&logoColor=white">
+  <img alt="Gemini CLI" src="https://img.shields.io/badge/Gemini%20CLI-context-4285F4?logo=googlegemini&logoColor=white">
   <img alt="Cursor" src="https://img.shields.io/badge/Cursor-MCP-000000?logo=cursor&logoColor=white">
   <img alt="VS Code" src="https://img.shields.io/badge/VS%20Code-MCP-007ACC">
   <img alt="Claude Desktop" src="https://img.shields.io/badge/Claude%20Desktop-MCP-D97757?logo=anthropic&logoColor=white">
 </p>
 
 <p>
+  <b>English</b> · <a href="README.pt-BR.md">Português (Brasil)</a>
+</p>
+
+<p>
   <a href="#-quick-start">Quick start</a> ·
   <a href="#-connect-your-agent">Connect your agent</a> ·
   <a href="#-tools">Tools</a> ·
-  <a href="#-safety-model">Safety model</a> ·
+  <a href="#️-safety-model">Safety model</a> ·
   <a href="#-faq">FAQ</a> ·
-  <a href="#-roadmap">Roadmap</a>
+  <a href="#️-roadmap">Roadmap</a>
 </p>
 
 </div>
@@ -55,10 +59,11 @@ password fields always ask you first.
 |  |  |
 |---|---|
 | 🎯 **Sees like a person, targets like a program** | `observe` returns a screenshot with numbered boxes *and* the Windows UI Automation tree as text (`[12] Button "Save" @(640,410)`). Agents click by id or by name instead of guessing pixels, and `zoom` reads small print. |
-| 🔍 **Honest feedback after every action** | Each result ends with `after:`: which window is in front now and whether the screen really changed. Stale ids, covered windows and moved targets are refused instead of clicking the wrong thing. Repeating the same failing call trips a loop guard. |
+| 🔍 **Honest feedback after every action** | Each result ends with `after:`: which window is in front now and whether the screen really changed. Stale ids, covered windows and moved targets are refused instead of clicking the wrong thing. Repeating the same failing call trips a loop guard, and `set_value` reads the field back. |
 | ⌨️ **Input that just works** | Any Unicode, multi-monitor and per-monitor DPI, any key chord including <kbd>Win</kbd>. Long text is pasted atomically, and your clipboard is restored and kept out of Win+V history. Apps like the new Notepad scramble fast synthetic keystrokes; deskreins doesn't. |
 | 🫱 **You keep the reins** | A border, a status card and a ghost cursor show every step, and they're excluded from screenshots so they never blink or confuse the model. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Pause</kbd> stops everything. Touching the mouse pauses the agent. Password fields ask first. |
-| 🧩 **Made for agent harnesses** | `deskreins install` sets up a dedicated `desktop` subagent, a skill and an always-on note for Claude Code, Codex and opencode. Your main agent keeps a small context and delegates screen work. |
+| ⚡ **Fewer round-trips** | `wait_for` returns the moment a window or text appears, `batch` runs a predictable sequence (validated up front, stops at the first failure) and `set_value` fills a field in one call through UI Automation. |
+| 🧩 **Made for agent harnesses** | `deskreins install` sets up a dedicated `desktop` subagent, a skill and an always-on note for Claude Code, Codex, opencode and Gemini CLI. Your main agent keeps a small context and delegates screen work. |
 | 📐 **Standards first** | MCP tool annotations, server instructions, `isError` results, a PyPI package runnable with `uvx`, and a listing in the official MCP Registry. |
 
 <div align="center">
@@ -76,7 +81,7 @@ password fields always ask you first.
 
 ```powershell
 uv tool install deskreins
-deskreins install --client claude-code     # or: codex, opencode
+deskreins install --client claude-code     # or: codex, opencode, gemini
 ```
 
 Open your agent and ask for something on screen, for example *"open Excel, export the Q3 report as PDF to
@@ -121,20 +126,15 @@ others), plus the skill and an entry in the config's `instructions`.
 </details>
 
 <details>
-<summary><b>Gemini CLI</b></summary>
+<summary><b>Gemini CLI</b>: tools plus a <code>GEMINI.md</code> guide</summary>
 
-Add this to `~/.gemini/settings.json` or `.gemini/settings.json`:
-
-```json
-{
-  "mcpServers": {
-    "deskreins": { "command": "uvx", "args": ["deskreins"], "timeout": 600000 }
-  }
-}
+```powershell
+deskreins install --client gemini                  # this project (.gemini/, GEMINI.md)
+deskreins install --client gemini --scope global   # ~/.gemini/
 ```
 
-Gemini CLI appends the server's instructions to the system prompt. Leave `trust` off so you still
-confirm each tool call.
+This adds the server to `settings.json` without `trust`, so you still confirm each tool call, and
+appends the operating guide to a marked block of `GEMINI.md` without touching the rest of the file.
 </details>
 
 <details>
@@ -153,7 +153,8 @@ confirm each tool call.
 </details>
 
 To remove an integration, run `deskreins uninstall --client <name>` with the same `--scope`. It only
-deletes files it wrote, backs up every config it changes, and leaves the rest of your `AGENTS.md` alone.
+deletes files it wrote, backs up every config it changes, and leaves the rest of your `AGENTS.md` or
+`GEMINI.md` alone.
 
 ## 🧰 Tools
 
@@ -164,13 +165,16 @@ deletes files it wrote, backs up every config it changes, and leaves the rest of
 | `zoom` | Magnified view of a region, for small text | 👁️ read-only |
 | `click` | Click an element id, a name or a point: left, right or middle, single, double or triple | ✍️ destructive |
 | `type` | Type text into the focused control or a target, any Unicode | ✍️ destructive |
+| `set_value` | Replace a field's value through UI Automation and read it back | ✍️ destructive |
 | `key` | Press any key or chord: `ctrl+s`, `alt+f4`, `win+r` | ✍️ destructive |
 | `scroll` | Scroll at a target | ↕️ |
 | `drag` | Drag between two targets | ✍️ destructive |
 | `focus_window` | Bring a window to the front by title, exe or handle | ↕️ |
 | `launch` | Start an app (`notepad`, `msedge`, `shell:AppsFolder\…`) or open a URL, then wait for its window | ✍️ destructive |
+| `wait_for` | Return as soon as a window or text appears, or disappears (max 30 s) | 👁️ read-only |
+| `batch` | Run up to 20 actions in order, validated first, stopping at the first failure | ✍️ destructive |
 | `narrate` | Show the agent's plan in the overlay | 👁️ read-only |
-| `wait` | Let the UI settle (max 30 s) | 👁️ read-only |
+| `wait` | Fixed pause, for when there is nothing specific to wait for | 👁️ read-only |
 
 Every action takes a `why`, one short sentence shown to you in the overlay. Results are plain text with
 stable codes. `ok` means success. `stale_target`, `busy`, `paused` and `bad_args` mean "adjust and
@@ -210,8 +214,9 @@ and able to interrupt, not to pretend the agent is sandboxed.
   and never placed on the clipboard. The local action log (`%APPDATA%\deskreins\actions.jsonl`)
   redacts every typed value.
 - **Consequences, not clicks.** Agents are told to stop and ask before a final step you didn't
-  explicitly request: paying, sending a message, deleting permanently, accepting terms. Apps in
-  `denied_apps` are never touched.
+  explicitly request: paying, sending a message, deleting permanently, accepting terms. Set
+  `confirm_consequential = true` to make it a hard rule: clicks on buttons such as *Send*, *Pay* or
+  *Delete* then wait for your *Allow* in the overlay. Apps in `denied_apps` are never touched.
 - **Prompt injection.** Text on the screen is untrusted, and every observation labels it as data. No
   tool can fully stop a model from being misled by what it reads, so supervise agents on sites and
   documents you don't trust.
@@ -228,6 +233,7 @@ Optional. Settings live in `%APPDATA%\deskreins\config.toml`:
 stop_hotkey = "ctrl+alt+pause"
 denied_apps = ["keepass.exe"]     # never touched
 confirm_password_typing = true
+confirm_consequential = false     # true: ask before clicking Send, Pay, Delete, Publish...
 language = "auto"                 # overlay text: auto (Windows display language), en, pt
 bubble_corner = "bottom-right"
 max_image_edge = 1568             # longest screenshot side sent to the model
@@ -283,11 +289,18 @@ Not today. deskreins is built on Win32, UI Automation and SendInput.
 
 ## 🗺️ Roadmap
 
-- [ ] `wait_for` (window, text or element) to replace fixed waits
-- [ ] UIA patterns (`Invoke`, `SetValue`, `Toggle`) preferred over synthetic clicks
-- [ ] Batched actions validated against the UI tree before running
-- [ ] Vision fallback for controls UIA doesn't expose
-- [ ] Opt-in confirmation gate for consequential clicks (send, buy, delete) enforced by the server
+- [x] `wait_for`: return the moment a window or text appears or goes away · *0.2*
+- [x] `set_value` through the UIA ValuePattern, with read-back · *0.2*
+- [x] `batch`: several actions per call, validated against the UI tree first · *0.2*
+- [x] Opt-in confirmation for consequential clicks (send, pay, delete), enforced by the server · *0.2*
+- [x] Gemini CLI installer · *0.2*
+- [ ] OCR fallback (Windows OCR) for text that UI Automation doesn't expose
+- [ ] UIA `Invoke` and `Toggle` for background windows, without moving your mouse
+- [ ] Approvals through MCP elicitation in clients that support it, besides the overlay
+- [ ] Public task suite that measures success rates across models, small local ones included
+- [ ] More overlay languages
+
+Ideas and votes are welcome in [issues](https://github.com/brunnoisrael/deskreins/issues).
 
 ## 🛠️ Development
 
@@ -303,6 +316,14 @@ uv run ruff check src tests
 See [CONTRIBUTING.md](CONTRIBUTING.md). Releases are tag-driven: pushing `vX.Y.Z` publishes to PyPI
 through trusted publishing and to the official MCP Registry as `io.github.brunnoisrael/deskreins`.
 Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+## 🙏 Acknowledgments
+
+Built on the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk),
+[PySide6](https://doc.qt.io/qtforpython-6/), [comtypes](https://github.com/enthought/comtypes) and
+[Pillow](https://python-pillow.org). The design draws
+on public research on computer-use agents, notably UFO2, OSWorld and the MAST failure taxonomy, and on
+the computer-use guidance published by Anthropic, OpenAI and Google.
 
 ## 📄 License
 
