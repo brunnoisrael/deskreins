@@ -18,3 +18,10 @@ Examples of what we treat as a vulnerability:
 
 Out of scope: a model choosing to do something harmful with the access it was given. Supervise agents,
 use `denied_apps`, and keep the stop hotkey in reach.
+
+## Release provenance & verification
+
+Every release (`v0.3.1+`) is built in GitHub Actions, published to PyPI via OIDC Trusted Publishing,
+and accompanied by `SHA256SUMS.txt` and GitHub build provenance attestations (`gh attestation verify`).
+Desktop prompt-injection defenses include opt-in datamarking (`datamark_text`), new-window/toast
+guards (`toast_guard`), cross-app URL provenance checks, and hash-chained action logs (`deskreins log --verify`).

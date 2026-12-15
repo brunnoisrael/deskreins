@@ -11,8 +11,9 @@ jobs:
     runs-on: windows-latest
     environment: pypi
     permissions:
-      contents: read
-      id-token: write   # PyPI trusted publishing
+      contents: write
+      id-token: write        # PyPI trusted publishing
+      attestations: write    # GitHub build provenance attestation
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -22,7 +23,19 @@ jobs:
           v=$(uv version --short)
           test "v$v" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} != v$v"; exit 1; }
       - run: uv build
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: sha256sum dist/*.whl dist/*.tar.gz > dist/SHA256SUMS.txt
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "dist/*.whl\ndist/*.tar.gz"
       - run: uv publish --trusted-publishing always
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" dist/* --title "${GITHUB_REF_NAME}" --generate-notes
 
   mcp-registry:
     needs: pypi

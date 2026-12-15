@@ -174,6 +174,7 @@ arquivos que ele mesmo criou, faz backup de toda configuração que altera e nã
 | `wait_for` | Retorna assim que uma janela ou texto aparece, ou some (máx. 30 s) | 👁️ leitura |
 | `batch` | Executa até 20 ações em ordem, validadas antes, parando no primeiro erro | ✍️ altera |
 | `narrate` | Mostra o plano do agente no overlay | 👁️ leitura |
+| `session_report` | Narrativa comportamental da sessão atual a partir do log encadeado | 👁️ leitura |
 | `wait` | Pausa fixa, para quando não há nada específico a esperar | 👁️ leitura |
 
 Toda ação recebe um `why`, uma frase curta que aparece para você no overlay, e um `expect` opcional
@@ -322,7 +323,8 @@ benchmark público mostra o quanto isso muda o resultado do mesmo modelo.
 - [x] Detecção estatística de loops (`LoopGuard`) e interface plugável `LocalGrounder` · *0.3*
 
 **Próximos**
-- [ ] Releases assinadas
+- [x] Releases com proveniência: `SHA256SUMS.txt` + GitHub build provenance attestations · *0.3.1*
+- [ ] Binário standalone assinado com Authenticode (quando um certificado Windows estiver configurado)
 
 Ideias e votos são bem-vindos nas [issues](https://github.com/brunnoisrael/deskreins/issues).
 

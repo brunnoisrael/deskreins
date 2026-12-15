@@ -34,11 +34,14 @@ from . import capture as capture_mod
 from . import input as input_mod
 from . import windows as windows_mod
 from .actionlog import ActionLog
+from .actionlog import session_report as actionlog_session_report
 from .annotate import annotate
+from .bandit import ExecutionBandit
 from .compact import format_delta, image_digest, prune_elements
 from .config import Config, config_dir, load_config
 from .dpi import enable_dpi_awareness
 from .events import EventBus
+from .graph import TransitionGraph, screen_fingerprint
 from .i18n import set_language, t
 from .keys import VK_CONTROL, VK_INSERT, VK_SHIFT, parse_keys
 from .loopguard import LoopGuard, StepRecord
@@ -97,6 +100,7 @@ TOOL_META = {
     "narrate": ("Show plan in the overlay", "read"),
     "wait": ("Wait for the UI", "read"),
     "wait_for": ("Wait for a window or text", "read"),
+    "session_report": ("Get session action report", "read"),
     "scroll": ("Scroll", "move"),
     "focus_window": ("Focus a window", "move"),
     "click": ("Click", "write"),
@@ -177,6 +181,7 @@ class Deps:
     # button registered by Task 11). Without one, input-sending tools are refused.
     stop_control_available: Callable[[], bool] = lambda: False
     self_pid: int = field(default_factory=os.getpid)
+    bandit_db: str = ":memory:"
 
 
 class _Refused(Exception):
@@ -325,6 +330,10 @@ class _Server:
         self._last_sig: tuple | None = None  # loop guard (see _repeat_hint)
         self._streak = 0
         self._loop_guard = LoopGuard(repeat_limit=_REPEAT_LIMIT)
+        self._bandit = ExecutionBandit(deps.bandit_db)
+        self._graph = TransitionGraph()
+        self._last_fp: tuple[str, str] | None = None
+        self._last_action_sig: tuple[str, str] | None = None
         self._win_guard = NewWindowGuard()
         self._provenance = ProvenanceTracker()
         self._last_img_digest: str | None = None
@@ -439,6 +448,11 @@ class _Server:
                     datamark(ln) if ln.startswith("[") else ln for ln in summary.splitlines()
                 )
             self._provenance.record_observed_text(win.exe, summary)
+            fp = screen_fingerprint(visible, win.exe)
+            if self._last_fp is not None and self._last_fp[0] == win.exe and self._last_action_sig is not None:
+                self._graph.record(win.exe, self._last_fp[1], self._last_action_sig[1], fp)
+                self._last_action_sig = None
+            self._last_fp = (win.exe, fp)
         else:
             visible = []
             summary = "window: (none in foreground)"
@@ -518,6 +532,9 @@ class _Server:
     def narrate(self, plan: str) -> str:
         self.d.bus.publish("plan", plan=str(plan)[:2000])
         return "ok: shown to the user"
+
+    def session_report(self, session: str | None = None) -> str:
+        return actionlog_session_report(self.d.log.path, session=session or self.d.log.session)
 
     # -- action pipeline -------------------------------------------------------
     def _check_gate(self) -> None:
@@ -603,6 +620,12 @@ class _Server:
                     result += self._after_text(self._before, self._typed, self._route)
                 if exp is not None:
                     result = self._check_expect(exp, result)
+                if self._route and self._before is not None and self._before.fg is not None:
+                    arm = self._route.split(":", 1)[0]
+                    succ = ("no_change" not in result) and (not result.startswith("unexpected"))
+                    self._bandit.update(self._before.fg.exe, "Control", tool, arm, succ)
+                if self._last_fp is not None:
+                    self._last_action_sig = (self._last_fp[0], f"{tool}:{args.get('target', '')}")
         except _Refused as r:
             result = r.text
             if not result.startswith(("stopped", "busy")):
@@ -1435,6 +1458,11 @@ class _Server:
         async def narrate(plan: str) -> str:
             """Show your short plan to the user on the screen overlay."""
             return await s._run(s.narrate, plan)
+
+        @tool(name="session_report")
+        async def session_report(session: str | None = None) -> str:
+            """Return a behavioral narrative of actions and outcomes from the hash-chained log."""
+            return await s._run(s._safe_read, s.session_report, session)
 
         @tool(name="wait")
         async def wait(seconds: float, why: str) -> str:

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-14
+
+### Added
+- `session_report` read-only MCP tool exposing the behavioral session narrative directly to agents.
+- Runtime wiring of `ExecutionBandit` and `TransitionGraph` inside `_Server` to record per-app
+  route outcomes and screen state transitions passively.
+- GitHub Release artifacts with `SHA256SUMS.txt` and GitHub build provenance attestations
+  (`actions/attest-build-provenance@v2`) in `.github/workflows/release.yml`, plus provenance docs in
+  `SECURITY.md`.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
@@ -86,6 +96,7 @@ First public release.
 - Agents are told to ask before a final consequential step the user did not request (pay, send,
   delete permanently, accept terms).
 
+[0.3.1]: https://github.com/brunnoisrael/deskreins/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/brunnoisrael/deskreins/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/brunnoisrael/deskreins/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/brunnoisrael/deskreins/releases/tag/v0.1.0

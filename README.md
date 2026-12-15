@@ -175,6 +175,7 @@ deletes files it wrote, backs up every config it changes, and leaves the rest of
 | `wait_for` | Return as soon as a window or text appears, or disappears (max 30 s) | 👁️ read-only |
 | `batch` | Run up to 20 actions in order, validated first, stopping at the first failure | ✍️ destructive |
 | `narrate` | Show the agent's plan in the overlay | 👁️ read-only |
+| `session_report` | Behavioral narrative of the current session from the hash-chained log | 👁️ read-only |
 | `wait` | Fixed pause, for when there is nothing specific to wait for | 👁️ read-only |
 
 Every action takes a `why`, one short sentence shown to you in the overlay, and an optional `expect`
@@ -323,7 +324,8 @@ confidence, and a public benchmark shows what that changes for the same model.
   `LocalGrounder` protocol seam · *0.3*
 
 **Next**
-- [ ] Signed releases
+- [x] Signed releases: `SHA256SUMS.txt` + GitHub build provenance attestations (`attest-build-provenance`) · *0.3.1*
+- [ ] Authenticode-signed standalone binary (when a Windows code-signing certificate is configured)
 
 Ideas and votes are welcome in [issues](https://github.com/brunnoisrael/deskreins/issues).
 
