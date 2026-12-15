@@ -9,7 +9,7 @@
   <a href="https://pypi.org/project/deskreins/"><img alt="PyPI" src="https://img.shields.io/pypi/v/deskreins?color=818CF8&label=pypi"></a>
   <a href="https://pypi.org/project/deskreins/"><img alt="Python" src="https://img.shields.io/pypi/pyversions/deskreins?color=38BDF8"></a>
   <a href="https://github.com/brunnoisrael/deskreins/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/brunnoisrael/deskreins/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.brunnoisrael/deskreins"><img alt="MCP Registry" src="https://img.shields.io/badge/MCP%20Registry-listed-C084FC"></a>
+  <a href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.brunnoisrael/deskreins"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-C084FC"></a>
   <img alt="Windows 10 | 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2DD4BF">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-64748B"></a>
 </p>
