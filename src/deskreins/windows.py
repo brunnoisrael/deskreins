@@ -52,6 +52,9 @@ user32.GetTopWindow.argtypes = [HWND]
 user32.GetTopWindow.restype = HWND
 user32.GetWindow.argtypes = [HWND, wintypes.UINT]
 user32.GetWindow.restype = HWND
+_WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, HWND, wintypes.LPARAM)
+user32.EnumChildWindows.argtypes = [HWND, _WNDENUMPROC, wintypes.LPARAM]
+user32.EnumChildWindows.restype = wintypes.BOOL
 kernel32.GetCurrentThreadId.restype = wintypes.DWORD
 kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -64,6 +67,10 @@ kernel32.GetProcessId.restype = wintypes.DWORD
 advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
 advapi32.GetTokenInformation.argtypes = [
     wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+advapi32.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
 
 _GWL_STYLE, _GWL_EXSTYLE = -16, -20
 _WS_CHILD = 0x40000000
@@ -75,6 +82,8 @@ _SW_RESTORE = 9
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _TOKEN_QUERY = 0x8
 _TokenElevation = 20
+_TokenIntegrityLevel = 25
+_SECURITY_MANDATORY_HIGH_RID = 0x3000
 _DWMWA_CLOAKED = 14
 
 try:
@@ -137,21 +146,71 @@ def _token_elevated(process_handle) -> bool | None:
         kernel32.CloseHandle(tok)
 
 
+def _token_integrity_level(process_handle) -> int | None:
+    """Return the Mandatory Integrity Level RID (e.g. 0x2000 Medium, 0x3000 High), or None."""
+    tok = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(process_handle, _TOKEN_QUERY, ctypes.byref(tok)):
+        return None
+    try:
+        needed = wintypes.DWORD(0)
+        advapi32.GetTokenInformation(tok, _TokenIntegrityLevel, None, 0, ctypes.byref(needed))
+        if needed.value <= 0:
+            return None
+        buf = ctypes.create_string_buffer(needed.value)
+        if not advapi32.GetTokenInformation(
+                tok, _TokenIntegrityLevel, buf, needed.value, ctypes.byref(needed)):
+            return None
+        sid_ptr = ctypes.c_void_p.from_buffer(buf).value
+        if not sid_ptr:
+            return None
+        cnt_ptr = advapi32.GetSidSubAuthorityCount(sid_ptr)
+        if not cnt_ptr or cnt_ptr[0] == 0:
+            return None
+        rid_ptr = advapi32.GetSidSubAuthority(sid_ptr, cnt_ptr[0] - 1)
+        return int(rid_ptr[0]) if rid_ptr else None
+    finally:
+        kernel32.CloseHandle(tok)
+
+
+def integrity_level(pid: int) -> int | None:
+    """Integrity RID of `pid`, or None if inaccessible (access denied => higher/protected)."""
+    h = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not h:
+        return None
+    try:
+        return _token_integrity_level(h)
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def self_integrity_level() -> int:
+    il = _token_integrity_level(kernel32.GetCurrentProcess())
+    return il if il is not None else 0x2000
+
+
 def is_elevated(pid: int) -> bool:
-    """True if the process token is elevated. Access denied (cannot inspect) => True."""
+    """True if the process token is elevated or at High+ integrity (UIPI-blocked).
+    Access denied (cannot inspect) => True."""
     h = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not h:
         return True
     try:
         r = _token_elevated(h)
-        return True if r is None else r
+        if r is None or r:
+            return True
+        il = _token_integrity_level(h)
+        if il is not None and il >= _SECURITY_MANDATORY_HIGH_RID:
+            return True
+        return False
     finally:
         kernel32.CloseHandle(h)
 
 
 def self_is_elevated() -> bool:
     r = _token_elevated(kernel32.GetCurrentProcess())
-    return bool(r)
+    if r:
+        return True
+    return self_integrity_level() >= _SECURITY_MANDATORY_HIGH_RID
 
 
 def _rect(hwnd: int) -> Rect:
@@ -175,8 +234,29 @@ def _monitor_index(rect: Rect, monitors) -> int:
     return best
 
 
+def _resolve_uwp_pid(hwnd: int, host_pid: int) -> int | None:
+    """For ApplicationFrameHost windows, find the hosted CoreWindow's real process PID."""
+    found: list[int] = []
+
+    def _cb(chwnd, _lparam):
+        cpid = _pid(chwnd)
+        if cpid and cpid != host_pid:
+            found.append(cpid)
+            return False  # stop enumeration
+        return True
+
+    user32.EnumChildWindows(hwnd, _WNDENUMPROC(_cb), 0)
+    return found[0] if found else None
+
+
 def _info(hwnd: int, monitors, elev_cache: dict | None = None) -> WindowInfo:
     pid = _pid(hwnd)
+    exe = _exe(pid)
+    if exe == "applicationframehost.exe":
+        real_pid = _resolve_uwp_pid(hwnd, pid)
+        if real_pid is not None:
+            pid = real_pid
+            exe = _exe(pid) or exe
     if elev_cache is not None and pid in elev_cache:
         elev = elev_cache[pid]
     else:
@@ -184,7 +264,7 @@ def _info(hwnd: int, monitors, elev_cache: dict | None = None) -> WindowInfo:
         if elev_cache is not None:
             elev_cache[pid] = elev
     rect = _rect(hwnd)
-    return WindowInfo(hwnd, _title(hwnd), _exe(pid), pid, rect, elev, _monitor_index(rect, monitors))
+    return WindowInfo(hwnd, _title(hwnd), exe, pid, rect, elev, _monitor_index(rect, monitors))
 
 
 def list_windows() -> list[WindowInfo]:

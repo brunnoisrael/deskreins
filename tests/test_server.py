@@ -1003,3 +1003,75 @@ async def test_ui_diff_skips_windows_too_big_to_snapshot(app, deps):
     n = len(calls)
     await call(app, "key", {"keys": "ctrl+s", "why": "x"})
     assert len(calls) == n  # not snapshotted again this session
+
+
+# ---- phase 2: background ladder, invoke_menu, route evidence -------------------------
+
+
+async def test_click_background_uses_uia_pattern_and_reports_route(app, deps):
+    bg_calls = []
+    deps.background_act = lambda pt, name, pats: (bg_calls.append((pt, name, pats)), "uia:invoke")[1]
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": 2, "why": "save in background", "background": True})
+    assert r.startswith("ok: left click x1 on [2]"), r
+    assert "via uia:invoke" in r, r
+    assert bg_calls and deps.inputs.calls == []
+
+
+async def test_click_background_falls_back_to_postmessage(app, deps):
+    deps.background_act = lambda pt, name, pats: None
+    posted = []
+    deps.inputs.post_click = lambda hwnd, x, y, btn, cnt: (posted.append((hwnd, x, y, btn, cnt)), True)[1]
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": 2, "why": "save via postmessage", "background": True})
+    assert r.startswith("ok:"), r
+    assert "via postmessage" in r, r
+    assert posted and deps.inputs.calls == []
+
+
+async def test_click_background_refuses_with_needs_foreground(app, deps):
+    deps.background_act = lambda pt, name, pats: None
+    deps.inputs.post_click = lambda hwnd, x, y, btn, cnt: False
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": 2, "why": "cannot background", "background": True})
+    assert r.startswith("needs_foreground:"), r
+    assert deps.inputs.calls == []
+
+
+async def test_click_foreground_and_set_value_report_routes(app, deps):
+    deps.snapshot = rich_snapshot
+    deps.set_value = lambda pt, name, text: ("ok", text)
+    await call(app, "observe", {})
+    r1 = await call(app, "click", {"target": 2, "why": "fg click"})
+    assert "via foreground" in r1, r1
+    r2 = await call(app, "set_value", {"target": 5, "text": "Ada", "why": "fill name"})
+    assert "via uia:value" in r2, r2
+
+
+async def test_invoke_menu_by_string_and_list_and_in_batch(app, deps):
+    invoked = []
+    deps.invoke_menu = lambda hwnd, path: (invoked.append((hwnd, path)), "uia:menu")[1]
+    await call(app, "observe", {})
+    r1 = await call(app, "invoke_menu", {"path": "File > Save", "why": "save file"})
+    assert r1.startswith('ok: invoked menu "File > Save"'), r1
+    assert "via uia:menu" in r1, r1
+    r2 = await call(app, "invoke_menu", {"path": ["Edit", "Select All"], "why": "select all"})
+    assert r2.startswith('ok: invoked menu "Edit > Select All"'), r2
+    assert invoked == [(5, ["File", "Save"]), (5, ["Edit", "Select All"])]
+
+    r3 = await call(app, "batch", {
+        "why": "menu then key",
+        "steps": [
+            {"tool": "invoke_menu", "path": "File > New"},
+            {"tool": "key", "keys": "ctrl+s"},
+        ],
+    })
+    assert r3.startswith("ok: batch done, 2/2 steps"), r3
+
+
+async def test_invoke_menu_failed_when_missing(app, deps):
+    deps.invoke_menu = lambda hwnd, path: None
+    await call(app, "observe", {})
+    r = await call(app, "invoke_menu", {"path": "File > NonExistent", "why": "missing"})
+    assert r.startswith("failed: menu path"), r
+    assert (await call(app, "invoke_menu", {"path": "", "why": "empty"})).startswith("bad_args:")

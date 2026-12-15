@@ -31,6 +31,21 @@ def test_self_elevation_is_bool():
     assert isinstance(is_elevated(os.getpid()), bool)
 
 
+def test_integrity_level_for_current_process():
+    from deskreins.windows import integrity_level, self_integrity_level
+    il = integrity_level(os.getpid())
+    assert il is not None and il >= 0x1000
+    assert self_integrity_level() == il
+
+
+def test_resolve_uwp_pid_returns_child_pid(monkeypatch):
+    from deskreins import windows as wmod
+    monkeypatch.setattr(wmod, "_pid", lambda hwnd: 100 if hwnd == 1 else 200)
+    monkeypatch.setattr(wmod.user32, "EnumChildWindows",
+                        lambda hwnd, cb, lp: (cb(2, lp), True)[1])
+    assert wmod._resolve_uwp_pid(1, 100) == 200
+
+
 @pytest.mark.gui
 def test_launch_and_find_notepad():
     before = {w.hwnd for w in list_windows() if w.exe == "notepad.exe"}

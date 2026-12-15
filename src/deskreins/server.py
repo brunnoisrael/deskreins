@@ -45,9 +45,11 @@ from .safety.control import ControlState, RunState
 from .safety.lease import InputLease
 from .safety.policy import AppPolicy
 from .targets import Observation, ObservationStore, Resolved, TargetError, resolve
+from .uia import background_act as uia_background_act
 from .uia import center_in_image, summarize
 from .uia import focused_info as uia_focused_info
 from .uia import focused_is_password as uia_focused_is_password
+from .uia import invoke_menu as uia_invoke_menu
 from .uia import point_is_password as uia_point_is_password
 from .uia import set_value as uia_set_value
 from .uia import snapshot as uia_snapshot
@@ -98,6 +100,7 @@ TOOL_META = {
     "drag": ("Drag", "write"),
     "launch": ("Launch an app or URL", "write"),
     "set_value": ("Set a field's value", "write"),
+    "invoke_menu": ("Invoke a menu item by path", "write"),
     "batch": ("Run several actions", "write"),
 }
 # Terminals and AI chat apps: when one is in front, it is the agent's own host window.
@@ -123,8 +126,8 @@ WAIT_MAX_S = 30.0
 _POLL_S = 0.5  # wait_for re-check interval
 BATCH_MAX = 20
 # Tools a batch may run, with the arguments each step may carry (why and obs come from the batch).
-_BATCH_TOOLS = ("click", "type", "key", "scroll", "drag", "set_value", "focus_window", "launch",
-                "wait", "wait_for")
+_BATCH_TOOLS = ("click", "type", "key", "scroll", "drag", "set_value", "invoke_menu",
+                "focus_window", "launch", "wait", "wait_for")
 _TARGET_ARGS = ("target", "start", "end")
 # Opt-in consequence gate (confirm_consequential): left clicks on elements named like a final,
 # hard-to-undo step. English, Portuguese and Spanish verbs; whole words, case-insensitive.
@@ -162,6 +165,8 @@ class Deps:
     point_is_password: Callable[[int, int], bool | None] = uia_point_is_password
     focused_info: Callable[[], tuple | None] = uia_focused_info
     set_value: Callable[[tuple[int, int], str, str], Any] = uia_set_value
+    background_act: Callable[[tuple[int, int], str, frozenset], str | None] = uia_background_act
+    invoke_menu: Callable[[int, list[str]], str | None] = uia_invoke_menu
     # True when the user has a working stop control (hotkey hooks running, or an overlay stop
     # button registered by Task 11). Without one, input-sending tools are refused.
     stop_control_available: Callable[[], bool] = lambda: False
@@ -309,6 +314,7 @@ class _Server:
         self._consequence_ok: set[str] = set()  # element names the user allowed "always"
         self._before = None  # _probe() taken right before the last input
         self._typed: str | None = None  # text the last action typed, for the read-back
+        self._route: str | None = None  # execution route (foreground, uia:invoke, postmessage, ...)
         self._ui_too_big: set[int] = set()  # windows whose UI tree is too big to diff
         self._last_sig: tuple | None = None  # loop guard (see _repeat_hint)
         self._streak = 0
@@ -551,10 +557,11 @@ class _Server:
                 self._check_gate()
                 self._before = None
                 self._typed = None
+                self._route = None
                 result = fn()
                 ok = True
                 if self._before is not None:
-                    result += self._after_text(self._before, self._typed)
+                    result += self._after_text(self._before, self._typed, self._route)
                 if exp is not None:
                     result = self._check_expect(exp, result)
         except _Refused as r:
@@ -690,7 +697,8 @@ class _Server:
         return (f'text: NOT found in {where}, which now shows "{_clean(value, 80)}"; check where '
                 "the text went")
 
-    def _after_text(self, before: _Probe, typed: str | None = None) -> str:
+    def _after_text(self, before: _Probe, typed: str | None = None,
+                    route: str | None = None) -> str:
         """Evidence of the action's effect: one of changed / no_change / unverified, then the
         front window, the UI elements that appeared or went away, and, after typing, whether
         the text is in the focused field. The agent verifies instead of assuming success."""
@@ -710,6 +718,8 @@ class _Server:
                 head = ("no_change: NO visible change on screen, the action may have done nothing; "
                         "observe, then try another way (keyboard shortcut, other target)")
             parts = [head]
+            if route:
+                parts.append(f"via {route}")
             if after.fg is not None:
                 parts.append(f'front window "{_clean(after.fg.title, 60)}" ({after.fg.exe})'
                              + (" [changed]" if win_changed else ""))
@@ -827,7 +837,7 @@ class _Server:
 
     # -- action tools ------------------------------------------------------------
     def click(self, target: Any, why: str, button: str = "left", count: int = 1,
-              obs: int | None = None, expect: Any = None) -> str:
+              obs: int | None = None, expect: Any = None, background: bool = False) -> str:
         def go() -> str:
             if button not in _BUTTONS:
                 raise _Refused(f"bad_args: button must be one of {', '.join(_BUTTONS)}")
@@ -841,12 +851,32 @@ class _Server:
                 self._consequence_gate(res, button)  # may wait for the user: checks run after
                 self._same_point(target, obs, res, win)
                 self._coordinate_guard(res)
+            if background:
+                def bg_act() -> str:
+                    if button == "left" and count == 1 and res.element is not None:
+                        pats = res.element.patterns & {"invoke", "toggle", "select", "expand"}
+                        if pats:
+                            route = self.d.background_act(res.point, res.element.name, pats)
+                            if route:
+                                return route
+                    post_fn = getattr(self.d.inputs, "post_click", None)
+                    if win is not None and post_fn is not None:
+                        if post_fn(win.hwnd, res.point[0], res.point[1], button, count):
+                            return "postmessage"
+                    raise _Refused(
+                        "needs_foreground: target does not support background UIA patterns or "
+                        "Win32 PostMessage; retry without background=True (or call focus_window) "
+                        "to click in the foreground")
+                self._route = self._do("click", res.point, win, bg_act, recheck=recheck)
+                return f"ok: {button} click x{count} on {self._desc(res)}"
             self._do("click", res.point, win,
                      lambda: self.d.inputs.click(res.point[0], res.point[1], button, count),
                      recheck=recheck)
+            self._route = "foreground"
             return f"ok: {button} click x{count} on {self._desc(res)}"
-        return self._act("click", why, {"target": target, "button": button, "clicks": count}, go,
-                         expect=expect)
+        return self._act("click", why,
+                         {"target": target, "button": button, "clicks": count, "background": background},
+                         go, expect=expect)
 
     def type_(self, text: str, why: str, target: Any = None, obs: int | None = None,
               expect: Any = None) -> str:
@@ -1109,6 +1139,7 @@ class _Server:
             status, after = out
             if status == "read_only":
                 raise _Refused(f"failed: {self._desc(res)} is read-only")
+            self._route = "uia:value"
             if after is None:
                 return f"ok: set {self._desc(res)}"
             if after == text:
@@ -1118,11 +1149,41 @@ class _Server:
         return self._act("set_value", why, {"target": target, "text": text}, go, sensitive=True,
                          expect=expect)
 
+    def invoke_menu(self, path: str | list[str], why: str, window: str | None = None,
+                    obs: int | None = None, expect: Any = None) -> str:
+        def go() -> str:
+            self._check_obs(obs)
+            if isinstance(path, str):
+                sep = ">" if ">" in path else "/"
+                parts = [p.strip() for p in path.split(sep) if p.strip()]
+            elif isinstance(path, list):
+                parts = [str(p).strip() for p in path if str(p).strip()]
+            else:
+                parts = []
+            if not parts:
+                raise _Refused('bad_args: path must be like "File > Save" or ["File", "Save"]')
+            if window is not None:
+                win = self._find_window(window)
+            else:
+                last = self.d.store.last()
+                win = last.window if last and last.window else self.d.wins.foreground()
+            self._authorize("click", win)
+            if win is None:
+                raise _Refused("blocked: no window to invoke menu in; pass `window` or observe first")
+            route = self._do("invoke_menu", None, win, lambda: self.d.invoke_menu(win.hwnd, parts))
+            if not route:
+                raise _Refused(f'failed: menu path "{" > ".join(parts)}" not found or not '
+                               f'invokable in "{_clean(win.title, 40)}" ({win.exe})')
+            self._route = route
+            return f'ok: invoked menu "{" > ".join(parts)}" in "{_clean(win.title, 40)}" ({win.exe})'
+        return self._act("invoke_menu", why, {"path": path, "window": window}, go, expect=expect)
+
     # -- batch -------------------------------------------------------------------
     def _batch_methods(self) -> dict[str, Callable]:
         return {"click": self.click, "type": self.type_, "key": self.key, "scroll": self.scroll,
-                "drag": self.drag, "set_value": self.set_value, "focus_window": self.focus_window,
-                "launch": self.launch, "wait": self.wait, "wait_for": self.wait_for}
+                "drag": self.drag, "set_value": self.set_value, "invoke_menu": self.invoke_menu,
+                "focus_window": self.focus_window, "launch": self.launch, "wait": self.wait,
+                "wait_for": self.wait_for}
 
     def _batch_plan(self, steps: Any, obs: int | None) -> list[tuple[str, Callable, dict]]:
         """Validate every step before anything runs: tool names, arguments, and every element
@@ -1218,13 +1279,16 @@ class _Server:
 
         @tool(name="click")
         async def click(target: Target, why: str, button: str = "left", count: int = 1,
-                        obs: int | None = None, expect: str | dict | None = None) -> str:
+                        obs: int | None = None, expect: str | dict | None = None,
+                        background: bool = False) -> str:
             """Click an element id from the last observe (e.g. 12) or a point {"x","y"} in
             last-screenshot coordinates. button: left|right|middle; count 1-3 (2 = double).
+            With background=True, tries UIA patterns (Invoke/Toggle/Select/Expand) then Win32
+            PostMessage without moving the mouse or stealing focus, or returns needs_foreground.
             Optional `expect`: a text that should appear, or {"window", "text", "gone",
             "timeout"}; the server waits for it and answers `unexpected` if it does not happen.
             """
-            return await s._run(s.click, target, why, button, count, obs, expect)
+            return await s._run(s.click, target, why, button, count, obs, expect, background)
 
         @tool(name="type")
         async def type_(text: str, why: str, target: Target | None = None,
@@ -1292,6 +1356,14 @@ class _Server:
             (use type) nor for rich editors that need real keystrokes. Optional `expect` as in
             click."""
             return await s._run(s.set_value, target, text, why, obs, expect)
+
+        @tool(name="invoke_menu")
+        async def invoke_menu(path: str | list[str], why: str, window: str | None = None,
+                              obs: int | None = None, expect: str | dict | None = None) -> str:
+            """Invoke a menu item by path (e.g. "File > Save" or ["File", "Save"]) without
+            opening the menu visually, using UIA or Win32 WM_COMMAND. Optional `window` (title,
+            exe or hwnd) and `expect`."""
+            return await s._run(s.invoke_menu, path, why, window, obs, expect)
 
         @tool(name="batch")
         async def batch(steps: list[dict], why: str, obs: int | None = None) -> str:

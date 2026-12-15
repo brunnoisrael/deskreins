@@ -295,9 +295,204 @@ def point_is_password(px: int, py: int, timeout_s: float = 1.0) -> bool | None:
     return _query_bool(q, timeout_s)
 
 
+_INVOKE_PATTERN = 10000
 _VALUE_PATTERN = 10002
+_EXPAND_PATTERN = 10005
+_SELECT_PATTERN = 10010
+_TOGGLE_PATTERN = 10015
+_P_HAS_INVOKE = 30031
+_P_HAS_EXPAND = 30028
+_P_HAS_SELECT = 30036
+_P_HAS_TOGGLE = 30041
 _P_HAS_VALUE = 30043
 _PARENT_HOPS = 3
+
+
+def _find_at_point(ua, point: tuple[int, int], name: str, prop_ids: tuple[int, ...]):
+    from comtypes.gen import UIAutomationClient as uc
+
+    el = ua.ElementFromPoint(uc.tagPOINT(int(point[0]), int(point[1])))
+    walker = ua.ControlViewWalker
+    found = None
+    for _ in range(_PARENT_HOPS + 1):
+        if el is None:
+            break
+        if any(el.GetCurrentPropertyValue(pid) for pid in prop_ids):
+            if found is None or (name and (el.CurrentName or "") == name):
+                found = el
+            if not name or (el.CurrentName or "") == name:
+                break
+        el = walker.GetParentElement(el)
+    return found
+
+
+def background_act(point: tuple[int, int], name: str, patterns: frozenset[str],
+                   timeout_s: float = 3.0) -> str | None:
+    """Execute an element action in the background using UIA patterns.
+
+    Tries Invoke -> Toggle -> SelectionItem -> ExpandCollapse in order.
+    Returns the route string (e.g. 'uia:invoke') or None when UIA could not perform it.
+    """
+    enable_dpi_awareness()
+    ladder = (
+        ("invoke", _P_HAS_INVOKE, _INVOKE_PATTERN),
+        ("toggle", _P_HAS_TOGGLE, _TOGGLE_PATTERN),
+        ("select", _P_HAS_SELECT, _SELECT_PATTERN),
+        ("expand", _P_HAS_EXPAND, _EXPAND_PATTERN),
+    )
+    wanted = [item for item in ladder if not patterns or item[0] in patterns]
+    if not wanted:
+        return None
+
+    def q(ua):
+        from comtypes.gen import UIAutomationClient as uc
+
+        found = _find_at_point(ua, point, name, tuple(p[1] for p in wanted))
+        if found is None:
+            return None
+        for pname, pid, pat_id in wanted:
+            if not found.GetCurrentPropertyValue(pid):
+                continue
+            if pname == "invoke":
+                found.GetCurrentPattern(pat_id).QueryInterface(uc.IUIAutomationInvokePattern).Invoke()
+                return "uia:invoke"
+            if pname == "toggle":
+                found.GetCurrentPattern(pat_id).QueryInterface(uc.IUIAutomationTogglePattern).Toggle()
+                return "uia:toggle"
+            if pname == "select":
+                found.GetCurrentPattern(pat_id).QueryInterface(uc.IUIAutomationSelectionItemPattern).Select()
+                return "uia:select"
+            if pname == "expand":
+                ep = found.GetCurrentPattern(pat_id).QueryInterface(uc.IUIAutomationExpandCollapsePattern)
+                if ep.CurrentExpandCollapseState == 1:  # Expanded
+                    ep.Collapse()
+                else:
+                    ep.Expand()
+                return "uia:expand"
+        return None
+
+    return _query(q, timeout_s)
+
+
+def _win32_invoke_menu(hwnd: int, path: list[str]) -> str | None:
+    """Fallback for classic Win32 HMENU: walk GetMenu/GetSubMenu and PostMessage WM_COMMAND."""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    user32.GetMenu.argtypes = [wintypes.HWND]
+    user32.GetMenu.restype = wintypes.HMENU
+    user32.GetSubMenu.argtypes = [wintypes.HMENU, ctypes.c_int]
+    user32.GetSubMenu.restype = wintypes.HMENU
+    user32.GetMenuItemCount.argtypes = [wintypes.HMENU]
+    user32.GetMenuItemCount.restype = ctypes.c_int
+    user32.GetMenuItemID.argtypes = [wintypes.HMENU, ctypes.c_int]
+    user32.GetMenuItemID.restype = wintypes.UINT
+    user32.GetMenuStringW.argtypes = [wintypes.HMENU, wintypes.UINT, wintypes.LPWSTR, ctypes.c_int, wintypes.UINT]
+    user32.GetMenuStringW.restype = ctypes.c_int
+
+    hmenu = user32.GetMenu(hwnd)
+    if not hmenu:
+        return None
+    _MF_BYPOSITION = 0x0400
+    _WM_COMMAND = 0x0111
+    for depth, segment in enumerate(path):
+        want = segment.strip().lower()
+        count = user32.GetMenuItemCount(hmenu)
+        matched_idx = -1
+        for i in range(max(0, count)):
+            buf = ctypes.create_unicode_buffer(256)
+            user32.GetMenuStringW(hmenu, i, buf, 256, _MF_BYPOSITION)
+            # Strip Win32 '&' mnemonics and '\tShortcut' suffix
+            label = buf.value.split("\t", 1)[0].replace("&", "").strip().lower()
+            if label == want:
+                matched_idx = i
+                break
+        if matched_idx < 0:
+            return None
+        if depth < len(path) - 1:
+            hmenu = user32.GetSubMenu(hmenu, matched_idx)
+            if not hmenu:
+                return None
+        else:
+            cmd_id = user32.GetMenuItemID(hmenu, matched_idx)
+            if cmd_id == 0xFFFFFFFF or cmd_id == 0:
+                return None
+            if user32.PostMessageW(hwnd, _WM_COMMAND, cmd_id, 0):
+                return "win32:menu"
+            return None
+    return None
+
+
+def invoke_menu(hwnd: int, path: list[str], timeout_s: float = 4.0) -> str | None:
+    """Invoke a menu item by path (e.g. ['File', 'Save']) in `hwnd` via UIA or Win32 WM_COMMAND."""
+    if not path:
+        return None
+    enable_dpi_awareness()
+
+    def q(ua):
+        from comtypes.gen import UIAutomationClient as uc
+
+        root = ua.ElementFromHandle(hwnd)
+        if root is None:
+            return None
+        walker = ua.ControlViewWalker
+        cur = root
+        for depth, segment in enumerate(path):
+            want = segment.strip().lower()
+            # BFS up to 300 nodes under `cur` to find a MenuItem matching `want`
+            queue = [cur]
+            target_el = None
+            visited = 0
+            while queue and visited < 300:
+                node = queue.pop(0)
+                visited += 1
+                if node is not cur:
+                    try:
+                        cname = (node.CurrentName or "").split("\t", 1)[0].replace("&", "").strip().lower()
+                        ctype = int(node.CurrentControlType)
+                        if ctype == 50011 and cname == want:  # MenuItem
+                            target_el = node
+                            break
+                    except Exception:
+                        pass
+                try:
+                    ch = walker.GetFirstChildElement(node)
+                    while ch is not None:
+                        queue.append(ch)
+                        ch = walker.GetNextSiblingElement(ch)
+                except Exception:
+                    pass
+            if target_el is None:
+                return None
+            if depth < len(path) - 1:
+                if target_el.GetCurrentPropertyValue(_P_HAS_EXPAND):
+                    target_el.GetCurrentPattern(_EXPAND_PATTERN).QueryInterface(
+                        uc.IUIAutomationExpandCollapsePattern).Expand()
+                elif target_el.GetCurrentPropertyValue(_P_HAS_INVOKE):
+                    target_el.GetCurrentPattern(_INVOKE_PATTERN).QueryInterface(
+                        uc.IUIAutomationInvokePattern).Invoke()
+                cur = target_el
+            else:
+                if target_el.GetCurrentPropertyValue(_P_HAS_INVOKE):
+                    target_el.GetCurrentPattern(_INVOKE_PATTERN).QueryInterface(
+                        uc.IUIAutomationInvokePattern).Invoke()
+                    return "uia:menu"
+                if target_el.GetCurrentPropertyValue(_P_HAS_SELECT):
+                    target_el.GetCurrentPattern(_SELECT_PATTERN).QueryInterface(
+                        uc.IUIAutomationSelectionItemPattern).Select()
+                    return "uia:menu"
+                if target_el.GetCurrentPropertyValue(_P_HAS_TOGGLE):
+                    target_el.GetCurrentPattern(_TOGGLE_PATTERN).QueryInterface(
+                        uc.IUIAutomationTogglePattern).Toggle()
+                    return "uia:menu"
+                return None
+        return None
+
+    route = _query(q, timeout_s)
+    if route is not None:
+        return route
+    return _win32_invoke_menu(hwnd, path)
 
 
 def set_value(point: tuple[int, int], name: str, text: str, timeout_s: float = 3.0):

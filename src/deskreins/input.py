@@ -345,4 +345,36 @@ def release_stale() -> list[int]:
     return released
 
 
+_POST_BUTTONS = {
+    "left": (0x0201, 0x0202, 0x0203, 0x0001),    # WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, MK_LBUTTON
+    "right": (0x0204, 0x0205, 0x0206, 0x0002),   # WM_RBUTTONDOWN, WM_RBUTTONUP, WM_RBUTTONDBLCLK, MK_RBUTTON
+    "middle": (0x0207, 0x0208, 0x0209, 0x0010),  # WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MBUTTONDBLCLK, MK_MBUTTON
+}
+
+
+def post_click(hwnd: int, px: int, py: int, button: str = "left", count: int = 1) -> bool:
+    """Click a classic Win32 control in the background via PostMessageW (no cursor move, no focus)."""
+    if button not in _POST_BUTTONS or not hwnd:
+        return False
+    enable_dpi_awareness()
+    user32 = ctypes.windll.user32
+    if not user32.IsWindow(hwnd):
+        return False
+    pt = wintypes.POINT(int(px), int(py))
+    child = user32.WindowFromPoint(pt)
+    same_root = child and (child == hwnd or user32.GetAncestor(child, 2) == user32.GetAncestor(hwnd, 2))
+    target = child if same_root else hwnd
+    if not user32.ScreenToClient(target, ctypes.byref(pt)):
+        return False
+    lparam = ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)
+    down, up, dbl, mk = _POST_BUTTONS[button]
+    for i in range(count):
+        msg_down = dbl if (i > 0 and i % 2 == 1) else down
+        if not user32.PostMessageW(target, msg_down, mk, lparam):
+            return False
+        if not user32.PostMessageW(target, up, 0, lparam):
+            return False
+    return True
+
+
 atexit.register(_atexit_release)

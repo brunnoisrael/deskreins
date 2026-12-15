@@ -58,7 +58,7 @@ include = ["src/deskreins", "tests", "README.md", "README.pt-BR.md", "LICENSE", 
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 markers = ["gui: tests that need a real desktop (deselect with -m 'not gui')"]
 
 [tool.ruff]
