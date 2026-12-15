@@ -4,7 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+## [0.2.0] - Unreleased
+
+### Added
+- `wait_for`: waits until a window or a text (in a title or a UI element) appears, or with `gone`
+  disappears, and returns at once; replaces guessing seconds with `wait`.
+- `set_value`: replaces a field's value through the UI Automation ValuePattern and reads it back, so
+  the agent sees the value the app actually kept.
+- `batch`: up to 20 actions per call. Every step, argument and element target is validated before
+  anything runs, and it stops at the first step that is not ok, saying which.
+- `confirm_consequential` (off by default): the server asks in the overlay before a left click on
+  buttons such as Send, Pay, Delete or Publish (English, Portuguese and Spanish names).
+- `deskreins install --client gemini`: Gemini CLI settings plus a managed `GEMINI.md` block.
+- Portuguese (Brazil) README.
+
+### Changed
+- Agent prompts teach the new tools and use neutral, generic examples.
+
+## [0.1.0] - 2026-12-14
 
 First public release.
 
@@ -31,3 +48,6 @@ First public release.
   same outcome three times in a row; observations label screen text as untrusted data.
 - Agents are told to ask before a final consequential step the user did not request (pay, send,
   delete permanently, accept terms).
+
+[0.2.0]: https://github.com/brunnoisrael/deskreins/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/brunnoisrael/deskreins/releases/tag/v0.1.0

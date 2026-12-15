@@ -1,6 +1,6 @@
 [project]
 name = "deskreins"
-version = "0.1.0"
+version = "0.2.0"
 description = "Windows computer-use MCP server for any coding agent: a visible overlay, a stop key, and you keep the reins."
 readme = "README.md"
 license = "MIT"
@@ -54,7 +54,7 @@ build-backend = "hatchling.build"
 packages = ["src/deskreins"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/deskreins", "tests", "README.md", "LICENSE", "CHANGELOG.md", "server.json"]
+include = ["src/deskreins", "tests", "README.md", "README.pt-BR.md", "LICENSE", "CHANGELOG.md", "server.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
