@@ -27,14 +27,18 @@ def screen_fingerprint(elements: list[Element], exe: str = "") -> str:
 class TransitionGraph:
     """Empirical Markov model P(s' | s, a) built passively from observed actions."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_edges: int = 2000) -> None:
+        self._max_edges = max_edges
         # (exe, state_before, action_sig) -> {state_after: count}
         self._counts: dict[tuple[str, str, str], dict[str, int]] = defaultdict(
             lambda: defaultdict(int)
         )
 
     def record(self, exe: str, before_fp: str, action_sig: str, after_fp: str) -> None:
-        self._counts[(exe.lower(), before_fp, action_sig)][after_fp] += 1
+        key = (exe.lower(), before_fp, action_sig)
+        if key not in self._counts and len(self._counts) >= self._max_edges:
+            self._counts.pop(next(iter(self._counts)))
+        self._counts[key][after_fp] += 1
 
     def predict(self, exe: str, before_fp: str, action_sig: str) -> dict[str, float]:
         """Return empirical distribution P(s' | s, a)."""

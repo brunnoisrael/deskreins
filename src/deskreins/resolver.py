@@ -61,9 +61,12 @@ class ConformalResolver:
         self.min_calib_samples = min_calib_samples
         self._calib_scores: dict[str, list[float]] = {}  # exe -> [1 - p_true]
 
-    def calibrate(self, exe: str, scores: list[float]) -> None:
-        """Record Mondrian nonconformity scores (1 - p_true) for `exe`."""
-        self._calib_scores.setdefault(exe.lower(), []).extend(scores)
+    def calibrate(self, exe: str, scores: list[float], *, max_per_app: int = 500) -> None:
+        """Record Mondrian nonconformity scores (1 - p_true) for `exe` (bounded)."""
+        buf = self._calib_scores.setdefault(exe.lower(), [])
+        buf.extend(scores)
+        if len(buf) > max_per_app:
+            del buf[:len(buf) - max_per_app]
 
     def threshold_for(self, exe: str) -> float:
         """Return the conformal score threshold q_hat (max allowed 1 - p) for `exe`."""

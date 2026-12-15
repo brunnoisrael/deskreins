@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - 2026-12-14
+
+### Fixed & Hardened
+- Fixed `LoopGuard` CUSUM falsely firing after 6 actions when `fp_after` was omitted; now tracks
+  real `fp_before`/`fp_after` and bounds `_seen_fps`, `TransitionGraph._counts`, and
+  `ConformalResolver._calib_scores` in memory.
+- Fixed Windows 32 KB environment-block limit in `ocr.py` by piping base64 PNG via `stdin`.
+- Fixed `uia.snapshot()` timeout race by checking `stop.is_set()` in child loops and copying `raw`.
+- Hardened `is_consequential()` (removed 60-char cap), scoped `_consequence_ok` to `(exe, name)`,
+  checked consequential items in `invoke_menu`, wired `narrate()` -> `ProvenanceTracker.set_plan()`,
+  enforced `is_suspicious_launch()` regardless of `confirm_consequential`, stripped invisible/bidi
+  characters in `datamark()`, added `list_guard_windows()` for toasts/tool windows, and enforced
+  exact `integrity_level` comparison in `AppPolicy.check()`.
+- Added `bench/fixture_app.py` (Win32/UIA fixture app), `bench/adapters.py` (`OpenAICompatibleAdapter`,
+  `ClaudeCliAdapter`), live CLI execution, and `TaskRun.requires_background` filtering in `bench/runner.py`.
+
 ## [0.3.1] - 2026-12-14
 
 ### Added
@@ -96,6 +112,7 @@ First public release.
 - Agents are told to ask before a final consequential step the user did not request (pay, send,
   delete permanently, accept terms).
 
+[0.3.2]: https://github.com/brunnoisrael/deskreins/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/brunnoisrael/deskreins/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/brunnoisrael/deskreins/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/brunnoisrael/deskreins/compare/v0.1.0...v0.2.0

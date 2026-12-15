@@ -17,10 +17,10 @@ class StepRecord:
 class LoopGuard:
     """Detects repetitive, alternating, and zero-progress action loops."""
 
-    def __init__(self, *, repeat_limit: int = 3, window: int = 12) -> None:
+    def __init__(self, *, repeat_limit: int = 3, window: int = 12, max_fps: int = 500) -> None:
         self.repeat_limit = repeat_limit
         self._buf: deque[StepRecord] = deque(maxlen=window)
-        self._seen_fps: set[str] = set()
+        self._seen_fps: deque[str] = deque(maxlen=max_fps)
         self._cusum: float = 0.0
 
     def record(self, rec: StepRecord) -> str | None:
@@ -29,11 +29,12 @@ class LoopGuard:
             return None
         self._buf.append(rec)
 
-        # Update novelty CUSUM
-        novel = bool(rec.fp_after and rec.fp_after not in self._seen_fps)
+        # Update novelty CUSUM only when structural fingerprints are supplied
         if rec.fp_after:
-            self._seen_fps.add(rec.fp_after)
-        self._cusum = max(0.0, self._cusum + (0.35 - (1.0 if novel else 0.0)))
+            novel = rec.fp_after not in self._seen_fps
+            if novel:
+                self._seen_fps.append(rec.fp_after)
+            self._cusum = max(0.0, self._cusum + (0.35 - (1.0 if novel else 0.0)))
 
         # 1. k-repetition of identical (verb, target, outcome)
         n = len(self._buf)

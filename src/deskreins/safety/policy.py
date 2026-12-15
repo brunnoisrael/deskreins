@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from ..config import Config
-from ..windows import WindowInfo, self_is_elevated
+from ..windows import WindowInfo, integrity_level, self_integrity_level, self_is_elevated
 
 
 class Tier(Enum):
@@ -60,4 +60,8 @@ class AppPolicy:
             return Decision(False, "denied")
         if window.elevated and not self_is_elevated():
             return Decision(False, "elevated")
+        if window.pid:
+            target_il = integrity_level(window.pid)
+            if target_il is not None and target_il > self_integrity_level():
+                return Decision(False, "elevated")
         return Decision(True)

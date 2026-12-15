@@ -59,15 +59,16 @@ class ExecutionBandit:
             raise ValueError("arms must be non-empty")
         if len(arms) == 1:
             return arms[0]
-        best_arm = arms[0]
-        best_val = -1.0
-        for arm in arms:
-            a, b = self._get_params(exe, role, verb, arm)
-            val = self._rng.betavariate(max(1e-3, a), max(1e-3, b))
-            if val > best_val:
-                best_val = val
-                best_arm = arm
-        return best_arm
+        params = [(arm, *self._get_params(exe, role, verb, arm)) for arm in arms]
+        with self._lock:
+            best_arm = arms[0]
+            best_val = -1.0
+            for arm, a, b in params:
+                val = self._rng.betavariate(max(1e-3, a), max(1e-3, b))
+                if val > best_val:
+                    best_val = val
+                    best_arm = arm
+            return best_arm
 
     def update(self, exe: str, role: str, verb: str, arm: str, success: bool) -> None:
         """Record a Bernoulli outcome (1 for verified success, 0 for no_change/failure)."""

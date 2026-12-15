@@ -1,6 +1,6 @@
 [project]
 name = "deskreins"
-version = "0.3.1"
+version = "0.3.2"
 description = "Windows computer-use MCP server for any coding agent: a visible overlay, a stop key, and you keep the reins."
 readme = "README.md"
 license = "MIT"

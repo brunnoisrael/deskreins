@@ -6,13 +6,15 @@ import re
 from ..windows import WindowInfo
 
 _URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
+_INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
 
 
 def datamark(text: str, marker: str = "\u2423") -> str:
     """Spotlighting-style datamarking for untrusted screen/UIA/OCR text."""
     if not text:
         return text
-    return marker.join(text.split())
+    cleaned = _INVISIBLE_RE.sub("", text).replace(marker, " ")
+    return marker.join(cleaned.split())
 
 
 class NewWindowGuard:

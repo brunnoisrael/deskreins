@@ -243,7 +243,7 @@ _OK_PREFIXES = ("ok", "obs=", "zoom of", "screenshot")
 
 def is_consequential(name: str) -> bool:
     """Does an element name read like a final, hard-to-undo step (send, pay, delete...)?"""
-    return bool(name) and len(name) <= 60 and _CONSEQUENTIAL_RE.search(name) is not None
+    return bool(name) and _CONSEQUENTIAL_RE.search(name) is not None
 
 
 def _as_result(res):
@@ -322,10 +322,11 @@ class _Server:
         self._client: str | None = None
         self._act_lock = threading.Lock()
         self._pwd_session_ok = False  # "Always" on the password confirmation
-        self._consequence_ok: set[str] = set()  # element names the user allowed "always"
+        self._consequence_ok: set[tuple[str, str]] = set()  # (exe, name) allowed "always"
         self._before = None  # _probe() taken right before the last input
         self._typed: str | None = None  # text the last action typed, for the read-back
         self._route: str | None = None  # execution route (foreground, uia:invoke, postmessage, ...)
+        self._target_role: str = "Control"
         self._ui_too_big: set[int] = set()  # windows whose UI tree is too big to diff
         self._last_sig: tuple | None = None  # loop guard (see _repeat_hint)
         self._streak = 0
@@ -467,7 +468,7 @@ class _Server:
                  summary, "windows:"]
         try:
             wins_list = self.d.wins.list_windows()
-            self._win_guard.record(gen, wins_list)
+            self._win_guard.record(gen, self._guard_windows())
             for w in wins_list[:_MAX_WINDOWS_LISTED]:
                 lines.append(f'- "{_clean(w.title)}" ({w.exe}) hwnd={w.hwnd} monitor={w.monitor}'
                              + (" elevated" if w.elevated else ""))
@@ -503,6 +504,10 @@ class _Server:
                                       self.d.cfg.max_image_edge)
         gen = self.d.store.set(Observation(shot.map, {}, None, time.time(),
                                            image=shot.image.convert("L")))
+        try:
+            self._win_guard.record(gen, self._guard_windows())
+        except Exception:
+            pass
         text = (f"obs={gen} image {shot.map.size[0]}x{shot.map.size[1]} (no element ids; "
                 f"coordinates refer to this image; use observe for [ids])")
         text += self._maybe_save(shot.image, "screenshot", gen)
@@ -530,6 +535,7 @@ class _Server:
         return [_text(text), _image(img)]
 
     def narrate(self, plan: str) -> str:
+        self._provenance.set_plan(task_text=str(plan))
         self.d.bus.publish("plan", plan=str(plan)[:2000])
         return "ok: shown to the user"
 
@@ -614,6 +620,8 @@ class _Server:
                 self._before = None
                 self._typed = None
                 self._route = None
+                self._target_role = "Control"
+                fp_before = self._last_fp[1] if self._last_fp is not None else ""
                 result = fn()
                 ok = True
                 if self._before is not None:
@@ -623,27 +631,31 @@ class _Server:
                 if self._route and self._before is not None and self._before.fg is not None:
                     arm = self._route.split(":", 1)[0]
                     succ = ("no_change" not in result) and (not result.startswith("unexpected"))
-                    self._bandit.update(self._before.fg.exe, "Control", tool, arm, succ)
+                    self._bandit.update(self._before.fg.exe, self._target_role, tool, arm, succ)
                 if self._last_fp is not None:
                     self._last_action_sig = (self._last_fp[0], f"{tool}:{args.get('target', '')}")
         except _Refused as r:
+            fp_before = self._last_fp[1] if self._last_fp is not None else ""
             result = r.text
             if not result.startswith(("stopped", "busy")):
                 bus.publish("blocked", tool=tool, reason=result)
         except Exception as e:  # never raise into the MCP layer
+            fp_before = self._last_fp[1] if self._last_fp is not None else ""
             log.exception("tool %s failed", tool)
             result = f"error: {type(e).__name__}: {e}"
-        result += self._repeat_hint(tool, args, result)
+        result += self._repeat_hint(tool, args, result, fp_before)
         bus.publish("action_done", tool=tool, ok=ok, summary=result, why=str(why))
         self.d.log.write(tool, str(why), args, result, sensitive=sensitive)
         return result
 
-    def _repeat_hint(self, tool: str, args: dict, result: str) -> str:
+    def _repeat_hint(self, tool: str, args: dict, result: str, fp_before: str = "") -> str:
         """Statistical loop guard: k-repetition, period-2 alternation, and stalled progress."""
         if tool in ("wait", "narrate"):
             return ""
         outcome = result.split(":", 1)[0] + ("|nochange" if "NO visible change" in result else "")
-        hint = self._loop_guard.record(StepRecord(tool, repr(sorted(args.items())), outcome))
+        hint = self._loop_guard.record(
+            StepRecord(tool, repr(sorted(args.items())), outcome, fp_before=fp_before)
+        )
         return hint or ""
 
     def _do(self, tool: str, point: tuple[int, int] | None, window: WindowInfo | None,
@@ -834,19 +846,27 @@ class _Server:
             raise _Refused(f"stale_target: the screen around ({ix},{iy}) changed since obs={o.gen} "
                            "(a dialog, pop-up or new content?); observe again before clicking there")
 
+    def _guard_windows(self) -> list[WindowInfo]:
+        fn = getattr(self.d.wins, "list_guard_windows", None)
+        return fn() if fn is not None else self.d.wins.list_windows()
+
+    def _check_toast_guard(self, window: WindowInfo | None) -> None:
+        if not self.d.cfg.toast_guard or window is None:
+            return
+        try:
+            new_win = self._win_guard.check_new_windows(
+                self._guard_windows(), _hwnd(window), self.d.self_pid)
+        except Exception:
+            new_win = None
+        if new_win is not None:
+            raise _Refused(
+                f'stale_target: a new window or toast ("{_clean(new_win.title, 40)}" '
+                f'{new_win.exe}) appeared since observation; observe again before acting')
+
     def _same_point(self, target: Any, obs: int | None, res: Resolved,
                     window: WindowInfo | None) -> None:
         """Re-resolve (element freshness re-checked) and require the same window at the point."""
-        if self.d.cfg.toast_guard and window is not None:
-            try:
-                new_win = self._win_guard.check_new_windows(
-                    self.d.wins.list_windows(), _hwnd(window), self.d.self_pid)
-            except Exception:
-                new_win = None
-            if new_win is not None:
-                raise _Refused(
-                    f'stale_target: a new window or toast ("{_clean(new_win.title, 40)}" '
-                    f'{new_win.exe}) appeared since observation; observe again before acting')
+        self._check_toast_guard(window)
         again = self._resolve(target, obs)
         if again.point != res.point:
             raise _Refused(_STALE_WINDOW)
@@ -854,6 +874,7 @@ class _Server:
             raise _Refused(_STALE_WINDOW)
 
     def _same_foreground(self, window: WindowInfo | None) -> None:
+        self._check_toast_guard(window)
         if _hwnd(self.d.wins.foreground()) != _hwnd(window):
             raise _Refused(_STALE_WINDOW)
 
@@ -880,7 +901,8 @@ class _Server:
         if (not self.d.cfg.confirm_consequential or button != "left" or el is None
                 or not is_consequential(el.name)):
             return
-        key = el.name.strip().lower()
+        exe_k = (res.window.exe if res.window else "").lower()
+        key = (exe_k, el.name.strip().lower())
         if key in self._consequence_ok:
             return
         risk = assess_risk(
@@ -915,6 +937,8 @@ class _Server:
             if not isinstance(count, int) or not 1 <= count <= 3:
                 raise _Refused("bad_args: count must be 1..3")
             res = self._resolve(target, obs)
+            if res.element is not None:
+                self._target_role = res.element.role
             win = self.d.wins.window_at(*res.point)
             # right/middle click opens context menus (paste): blocked in click-only apps
             self._authorize("click" if button == "left" else "click_alt", win)
@@ -1088,7 +1112,7 @@ class _Server:
             synthetic = WindowInfo(0, app, exe, 0, (0, 0, 0, 0), False, 0)
             self._authorize("launch", synthetic)
             prov_warn = self._provenance.is_suspicious_launch(app)
-            if prov_warn and self.d.cfg.confirm_consequential:
+            if prov_warn:
                 risk = assess_risk(action="launch", exe=exe, provenance_warning=prov_warn)
                 ans = self.d.broker.ask(risk.consequence_line, timeout_s=self.d.approval_timeout_s)
                 if ans not in ("once", "always"):
@@ -1247,6 +1271,18 @@ class _Server:
             self._authorize("click", win)
             if win is None:
                 raise _Refused("blocked: no window to invoke menu in; pass `window` or observe first")
+            if self.d.cfg.confirm_consequential and is_consequential(parts[-1]):
+                key = (win.exe.lower(), parts[-1].lower())
+                if key not in self._consequence_ok:
+                    ans = self.d.broker.ask(
+                        t("prompt.consequential", what=f'menu "{_clean(parts[-1], 40)}" in {win.exe}'),
+                        timeout_s=self.d.approval_timeout_s,
+                    )
+                    if ans == "always":
+                        self._consequence_ok.add(key)
+                    elif ans != "once":
+                        raise _Refused(f'denied: user did not allow invoking menu "{parts[-1]}"')
+            self._target_role = "MenuItem"
             route = self._do("invoke_menu", None, win, lambda: self.d.invoke_menu(win.hwnd, parts))
             if not route:
                 raise _Refused(f'failed: menu path "{" > ".join(parts)}" not found or not '
@@ -1537,6 +1573,7 @@ def run() -> None:
     deps = Deps(
         bus=bus, cfg=cfg, policy=policy, broker=ApprovalBroker(bus, policy), control=control,
         lease=InputLease(), store=ObservationStore(), log=ActionLog(config_dir() / "actions.jsonl"),
+        bandit_db=str(config_dir() / "bandit.db"),
     )
     app = build_app(deps)
     hooks = os.environ.get("DESKREINS_NO_HOOKS") != "1"

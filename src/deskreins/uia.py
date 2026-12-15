@@ -120,7 +120,7 @@ def _walk(window: WindowInfo, max_elements: int, out: list, stop: threading.Even
             kids = []
             try:
                 child = walker.GetFirstChildElementBuildCache(el, req)
-                while child and len(kids) < 500:
+                while child and len(kids) < 500 and not stop.is_set():
                     kids.append(child)
                     child = walker.GetNextSiblingElementBuildCache(child, req)
             except Exception:
@@ -198,7 +198,7 @@ def snapshot(window: WindowInfo, max_elements: int = 300, timeout_s: float = 2.0
     th.join(timeout_s)
     timed_out = th.is_alive()
     stop.set()
-    items = sorted(clip_to_window(raw, window.rect), key=lambda x: (x[2][1], x[2][0]))[:max_elements]
+    items = sorted(clip_to_window(list(raw), window.rect), key=lambda x: (x[2][1], x[2][0]))[:max_elements]
     res = Snapshot(Element(i, *it) for i, it in enumerate(items, 1))
     res.partial = "timeout" if timed_out else state.get("partial")
     return res

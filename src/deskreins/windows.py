@@ -288,6 +288,27 @@ def list_windows() -> list[WindowInfo]:
     return out
 
 
+def list_guard_windows() -> list[WindowInfo]:
+    """Visible non-cloaked top-level windows including owned dialogs, tool windows and toasts."""
+    enable_dpi_awareness()
+    monitors = list_monitors()
+    cache: dict[int, bool] = {}
+    out: list[WindowInfo] = []
+    hwnd = user32.GetTopWindow(None)
+    while hwnd:
+        try:
+            if user32.IsWindowVisible(hwnd) and not _is_cloaked(hwnd):
+                st = user32.GetWindowLongW(hwnd, _GWL_STYLE)
+                if not st & _WS_CHILD:
+                    l, t, r, b = _rect(hwnd)
+                    if r > l and b > t:
+                        out.append(_info(hwnd, monitors, cache))
+        except OSError:
+            pass
+        hwnd = user32.GetWindow(hwnd, _GW_HWNDNEXT)
+    return out
+
+
 def foreground() -> WindowInfo | None:
     enable_dpi_awareness()
     hwnd = user32.GetForegroundWindow()

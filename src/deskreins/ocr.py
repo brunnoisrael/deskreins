@@ -50,13 +50,13 @@ def needs_ocr(elements: list[Element], window: WindowInfo | None) -> bool:
 
 
 def _run_windows_ocr(png_bytes: bytes, timeout_s: float = 4.0) -> list[OcrWord]:
-    """Run Windows.Media.Ocr via PowerShell WinRT without external Python dependencies."""
+    """Run Windows.Media.Ocr via PowerShell WinRT, piping base64 PNG via stdin (avoids 32 KB env limit)."""
     ps_script = (
         "Add-Type -AssemblyName System.Runtime.WindowsRuntime;"
         "$null=[Windows.Storage.Streams.InMemoryRandomAccessStream,Windows.Storage.Streams,ContentType=WindowsRuntime];"
         "$null=[Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime];"
         "$null=[Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime];"
-        "$b=[Convert]::FromBase64String($env:DESKREINS_OCR_B64);"
+        "$b=[Convert]::FromBase64String(([Console]::In.ReadToEnd()).Trim());"
         "$ms=New-Object System.IO.MemoryStream(,$b);"
         "$ras=[System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms);"
         "$dec=[Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras).GetAwaiter().GetResult();"
@@ -72,13 +72,12 @@ def _run_windows_ocr(png_bytes: bytes, timeout_s: float = 4.0) -> list[OcrWord]:
         "ConvertTo-Json -InputObject $out -Compress"
     )
     import base64
-    import os
 
-    env = {**os.environ, "DESKREINS_OCR_B64": base64.b64encode(png_bytes).decode("ascii")}
+    b64 = base64.b64encode(png_bytes).decode("ascii")
     try:
         proc = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
-            capture_output=True, text=True, timeout=timeout_s, env=env,
+            input=b64, capture_output=True, text=True, timeout=timeout_s,
         )
         if proc.returncode != 0 or not proc.stdout.strip():
             return []
