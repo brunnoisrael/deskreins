@@ -149,7 +149,8 @@ def start_overlay(bus: EventBus, cfg: Config, broker: ApprovalBroker,
                     except queue.Empty:
                         break
                     model.apply(ev)
-                    if ev.kind == "action_started" and ev.data.get("point"):
+                    if (ev.kind == "action_started" and ev.data.get("point")
+                            and ev.data.get("route") != "background"):
                         pt = ev.data["point"]
                         ghost.move_to(int(pt[0]), int(pt[1]))
                     elif ev.kind == "action_done" and ev.data.get("tool") in ("click", "drag"):

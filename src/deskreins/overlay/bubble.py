@@ -135,14 +135,16 @@ class _ControlsBar(QWidget):
         # click during it means "stop" (the click is itself physical input).
         stopped = model.state == "stopped"
         self._req_id = model.pending_approval[0] if model.pending_approval else None
-        sig = (stopped, self._req_id)
+        allow_always = model.approval_meta.allow_always if model.approval_meta else True
+        sig = (stopped, self._req_id, allow_always)
         if sig != self._sig:
             self._sig = sig
             btns: list[_Button] = []
             if self._req_id is not None:
-                btns += [_Button(t("btn.allow"), "primary", lambda: self._answer("once")),
-                         _Button(t("btn.always"), "secondary", lambda: self._answer("always")),
-                         _Button(t("btn.deny"), "neutral", lambda: self._answer("deny"))]
+                btns.append(_Button(t("btn.allow"), "primary", lambda: self._answer("once")))
+                if allow_always:
+                    btns.append(_Button(t("btn.always"), "secondary", lambda: self._answer("always")))
+                btns.append(_Button(t("btn.deny"), "neutral", lambda: self._answer("deny")))
             btns.append(_Button(t("btn.resume") if stopped else t("btn.stop"),
                                 "resume" if stopped else "stop", self._on_stop_resume))
             fm = QFontMetricsF(font(12.5, QFont.Weight.DemiBold))
@@ -454,13 +456,19 @@ class Bubble(QWidget):
         # header: status dot, title, elapsed time; then client and what it is doing
         self._paint_dot(p, QPointF(x + 5, y + 10))
         elapsed = ""
-        if m.started_at is not None:
+        elapsed_col = FAINT
+        meta = m.approval_meta
+        if m.pending_approval is not None and meta is not None and meta.deadline is not None:
+            rem = max(0, int(meta.deadline - self._now + 0.99))
+            elapsed = f"{rem // 60:02d}:{rem % 60:02d}"
+            elapsed_col = qcolor(RED if rem <= 5 else AMBER, 235)
+        elif m.started_at is not None:
             secs = max(0, int(self._now - m.started_at))
             elapsed = f"{secs // 60:02d}:{secs % 60:02d}"
         p.setFont(font(12))
         fm_small = QFontMetricsF(font(12))
         ew = fm_small.horizontalAdvance(elapsed) if elapsed else 0.0
-        p.setPen(FAINT)
+        p.setPen(elapsed_col)
         p.drawText(QRectF(card.right() - _PAD - ew, y, ew + 1, 20),
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, elapsed)
         title_font = font(13.5, QFont.Weight.DemiBold)
@@ -483,7 +491,7 @@ class Bubble(QWidget):
         lines = _wrap(QFontMetricsF(why_font), m.why, inner, 2) if m.why else []
         p.setFont(why_font)
         p.setPen(TEXT if lines else FAINT)
-        for i, line in enumerate(lines or ["Preparando…"]):
+        for i, line in enumerate(lines or [t("label.preparing")]):
             p.drawText(QRectF(x, y + i * _WHY_LINE, inner, _WHY_LINE),
                        Qt.AlignmentFlag.AlignVCenter, line)
         y += 2 * _WHY_LINE + 8
@@ -491,7 +499,7 @@ class Bubble(QWidget):
             pf = font(12)
             p.setFont(pf)
             p.setPen(QColor(186, 230, 253, 220))
-            txt = f"Etapa {m.step} · {m.plan}" if m.step else m.plan
+            txt = t("label.step_plan", step=str(m.step), plan=m.plan) if m.step else m.plan
             p.drawText(QRectF(x, y, inner, _PLAN_H), Qt.AlignmentFlag.AlignVCenter,
                        QFontMetricsF(pf).elidedText(txt, Qt.TextElideMode.ElideRight, inner))
             y += _PLAN_H
@@ -527,9 +535,10 @@ class Bubble(QWidget):
         y += _TRAIL_ROWS * _TRAIL_ROW
 
         notice, approval = self._extra_sections(m, act)
+        app_col = RED if (meta is not None and meta.risk == "high") else AMBER
         for kind, rows, fnt, lh, col in (("notice", notice, font(12), 17, ORANGE),
                                          ("approval", approval,
-                                          font(13, QFont.Weight.DemiBold), 18, AMBER)):
+                                          font(13, QFont.Weight.DemiBold), 18, app_col)):
             if not rows:
                 continue
             y += 10
@@ -543,6 +552,11 @@ class Bubble(QWidget):
             for i, line in enumerate(rows):
                 p.drawText(QRectF(x + 12, y + 7 + i * lh, inner - 24, lh),
                            Qt.AlignmentFlag.AlignVCenter, line)
+            if kind == "approval" and meta is not None and meta.deadline is not None and meta.timeout_s > 0:
+                frac = max(0.0, min(1.0, (meta.deadline - self._now) / meta.timeout_s))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(qcolor(col, 170))
+                p.drawRoundedRect(QRectF(x + 6, box.bottom() - 3, (inner - 12) * frac, 2.0), 1, 1)
             y += box_h
 
         # footer: divider and the stop hint (the buttons are the clickable bar on top)

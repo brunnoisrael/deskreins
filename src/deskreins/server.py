@@ -534,9 +534,12 @@ class _Server:
         text += self._maybe_save(img, "zoom", obs.gen)
         return [_text(text), _image(img)]
 
-    def narrate(self, plan: str) -> str:
+    def narrate(self, plan: str, waiting: bool = False) -> str:
         self._provenance.set_plan(task_text=str(plan))
         self.d.bus.publish("plan", plan=str(plan)[:2000])
+        if waiting:
+            self.d.bus.publish("waiting", why=str(plan)[:2000])
+            return "ok: shown in overlay (waiting for user)"
         return "ok: shown to the user"
 
     def session_report(self, session: str | None = None) -> str:
@@ -637,7 +640,7 @@ class _Server:
         except _Refused as r:
             fp_before = self._last_fp[1] if self._last_fp is not None else ""
             result = r.text
-            if not result.startswith(("stopped", "busy")):
+            if not result.startswith(("stopped", "busy", "paused")):
                 bus.publish("blocked", tool=tool, reason=result)
         except Exception as e:  # never raise into the MCP layer
             fp_before = self._last_fp[1] if self._last_fp is not None else ""
@@ -659,7 +662,8 @@ class _Server:
         return hint or ""
 
     def _do(self, tool: str, point: tuple[int, int] | None, window: WindowInfo | None,
-            action: Callable[[], Any], recheck: Callable[[], None] | None = None) -> Any:
+            action: Callable[[], Any], recheck: Callable[[], None] | None = None,
+            route: str = "gui") -> Any:
         """Lease, final stop check, re-verify the authorized target (TOCTOU: approval can take
         30 s), publish action_started, run under control.acting()."""
         self._take_lease()
@@ -669,7 +673,7 @@ class _Server:
         if not self.d.stop_control_available():
             raise _Refused("blocked: no stop control (the stop hotkey is unavailable), "
                            "so actions are disabled; tell the user")
-        self.d.bus.publish("action_started", tool=tool, point=point,
+        self.d.bus.publish("action_started", tool=tool, point=point, route=route,
                            app=window.exe if window is not None else None)
         self._before = self._probe()
         with self.d.control.acting():
@@ -883,9 +887,20 @@ class _Server:
         turned confirm_password_typing off). Unknown (UIA could not tell) is allowed."""
         if not is_pwd or not self.d.cfg.confirm_password_typing or self._pwd_session_ok:
             return
-        ans = self.d.broker.ask(t("prompt.password"), timeout_s=self.d.approval_timeout_s)
+        ans = self.d.broker.ask(
+            t("prompt.password"),
+            timeout_s=self.d.approval_timeout_s,
+            kind="password",
+            allow_always=False,
+            risk="high",
+        )
+        if ans == "stopped":
+            raise _Refused(STOPPED_MSG)
         if ans == "always":
             self._pwd_session_ok = True
+        elif ans == "no_overlay":
+            raise _Refused("blocked: no overlay is available to confirm typing into a password "
+                           "field; ask the user to type it themselves")
         elif ans == "timeout":
             raise _Refused("timeout: nobody answered the password-field confirmation in the "
                            "overlay; ask the user to type it or to allow it, then continue")
@@ -911,11 +926,18 @@ class _Server:
             element_name=_clean(el.name, 40),
             is_consequential=True,
         )
-        ans = self.d.broker.ask(t("prompt.consequential", what=risk.consequence_line or _clean(el.name, 40)),
-                                timeout_s=self.d.approval_timeout_s)
+        ans = self.d.broker.ask(
+            t("prompt.consequential", what=risk.consequence_line or _clean(el.name, 40)),
+            timeout_s=self.d.approval_timeout_s,
+            kind="consequential",
+            allow_always=True,
+            risk="high",
+        )
+        if ans == "stopped":
+            raise _Refused(STOPPED_MSG)
         if ans == "always":
             self._consequence_ok.add(key)
-        elif ans == "timeout":
+        elif ans in ("timeout", "no_overlay"):
             raise _Refused(f'timeout: nobody answered the confirmation to click "{_clean(el.name)}" '
                            "in the overlay; ask the user whether to do this step")
         elif ans != "once":
@@ -962,7 +984,7 @@ class _Server:
                         "needs_foreground: target does not support background UIA patterns or "
                         "Win32 PostMessage; retry without background=True (or call focus_window) "
                         "to click in the foreground")
-                self._route = self._do("click", res.point, win, bg_act, recheck=recheck)
+                self._route = self._do("click", res.point, win, bg_act, recheck=recheck, route="background")
                 return f"ok: {button} click x{count} on {self._desc(res)}"
             self._do("click", res.point, win,
                      lambda: self.d.inputs.click(res.point[0], res.point[1], button, count),
@@ -1114,9 +1136,21 @@ class _Server:
             prov_warn = self._provenance.is_suspicious_launch(app)
             if prov_warn:
                 risk = assess_risk(action="launch", exe=exe, provenance_warning=prov_warn)
-                ans = self.d.broker.ask(risk.consequence_line, timeout_s=self.d.approval_timeout_s)
+                ans = self.d.broker.ask(
+                    risk.consequence_line,
+                    timeout_s=self.d.approval_timeout_s,
+                    kind="provenance",
+                    allow_always=False,
+                    risk="high",
+                    provenance=prov_warn,
+                )
+                if ans == "stopped":
+                    raise _Refused(STOPPED_MSG)
+                if ans in ("timeout", "no_overlay"):
+                    raise _Refused(f"timeout: nobody answered the provenance confirmation for {app!r}")
                 if ans not in ("once", "always"):
                     raise _Refused(f"denied: {prov_warn}")
+                self._check_gate()
             before = self._fg_hwnd()
             try:
                 pid = self._do("launch", None, synthetic, lambda: self.d.wins.launch(launch_arg))
@@ -1277,11 +1311,19 @@ class _Server:
                     ans = self.d.broker.ask(
                         t("prompt.consequential", what=f'menu "{_clean(parts[-1], 40)}" in {win.exe}'),
                         timeout_s=self.d.approval_timeout_s,
+                        kind="consequential",
+                        allow_always=True,
+                        risk="high",
                     )
+                    if ans == "stopped":
+                        raise _Refused(STOPPED_MSG)
                     if ans == "always":
                         self._consequence_ok.add(key)
+                    elif ans in ("timeout", "no_overlay"):
+                        raise _Refused(f'timeout: nobody answered the confirmation for menu "{parts[-1]}"')
                     elif ans != "once":
                         raise _Refused(f'denied: user did not allow invoking menu "{parts[-1]}"')
+                    self._check_gate()
             self._target_role = "MenuItem"
             route = self._do("invoke_menu", None, win, lambda: self.d.invoke_menu(win.hwnd, parts))
             if not route:
@@ -1491,9 +1533,10 @@ class _Server:
             return await s._run(s.batch, steps, why, obs)
 
         @tool(name="narrate")
-        async def narrate(plan: str) -> str:
-            """Show your short plan to the user on the screen overlay."""
-            return await s._run(s.narrate, plan)
+        async def narrate(plan: str, waiting: bool = False) -> str:
+            """Show your short plan to the user on the screen overlay. Pass waiting=True when
+            pausing to ask the user a question in chat so the overlay stays in waiting state."""
+            return await s._run(s.narrate, plan, waiting)
 
         @tool(name="session_report")
         async def session_report(session: str | None = None) -> str:
@@ -1570,8 +1613,17 @@ def run() -> None:
     bus = EventBus()
     policy = AppPolicy(cfg)
     control = ControlState(bus)
+    overlay_alive = [False]
+    broker = ApprovalBroker(bus, policy, overlay_available=lambda: overlay_alive[0])
+    _orig_stop = control.stop
+
+    def _stop_and_cancel() -> None:
+        _orig_stop()
+        broker.cancel_all("stopped")
+
+    control.stop = _stop_and_cancel  # type: ignore[method-assign]
     deps = Deps(
-        bus=bus, cfg=cfg, policy=policy, broker=ApprovalBroker(bus, policy), control=control,
+        bus=bus, cfg=cfg, policy=policy, broker=broker, control=control,
         lease=InputLease(), store=ObservationStore(), log=ActionLog(config_dir() / "actions.jsonl"),
         bandit_db=str(config_dir() / "bandit.db"),
     )
@@ -1585,6 +1637,7 @@ def run() -> None:
             log.warning("stop hotkey / takeover hooks unavailable: %s", e)
             bus.publish("state", warning=f"stop hotkey unavailable: {e}")
     overlay_thread = _start_overlay(deps)
+    overlay_alive[0] = overlay_thread is not None and overlay_thread.is_alive()
     deps.stop_control_available = lambda: (
         control.hooks_running or (overlay_thread is not None and overlay_thread.is_alive())
     )

@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-12-14
+
+### Improved
+- Overlay & approval synchronization (preserving the dark translucent card, flowing border, and
+  ghost cursor):
+  - `ApprovalBroker.ask()` now publishes `timeout_s`, `category`, `allow_always`, `risk`, and
+    `provenance`; returns `"no_overlay"` immediately when no overlay is running; and wakes
+    immediately on `cancel_all("stopped")` when Stop is pressed.
+  - `Bubble` shows a live countdown timer (`MM:SS` in amber/red) and a 2px progress bar inside
+    the approval box, hides the `"Always"` button on password/provenance prompts, and uses `RED`
+    for high-risk prompts.
+  - `OverlayModel` keeps `"approval"` active over `"paused_user"` while answering, validates
+    `request_id` on `approval_answer`, surfaces `"timeout"` notices instead of fading silently,
+    supports `narrate(plan, waiting=True)` so chat handoffs stay visible in `"waiting"` state,
+    resets session state after `SESSION_HOLD_S`, and hides during capture when `WDA_EXCLUDEFROMCAPTURE`
+    is unavailable.
+  - Background actions (`click(background=True)`) skip `ghost.move_to`.
+  - Moved remaining hardcoded overlay strings into `i18n.py` (`en`, `pt`, `es`).
+
 ## [0.3.2] - 2026-12-14
 
 ### Fixed & Hardened
@@ -112,6 +131,7 @@ First public release.
 - Agents are told to ask before a final consequential step the user did not request (pay, send,
   delete permanently, accept terms).
 
+[0.3.3]: https://github.com/brunnoisrael/deskreins/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/brunnoisrael/deskreins/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/brunnoisrael/deskreins/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/brunnoisrael/deskreins/compare/v0.2.0...v0.3.0

@@ -103,7 +103,7 @@ def test_activity_labels():
     m.apply(Event("approval_request", {"request_id": "r", "prompt": "ok?"}, 22.0))
     assert m.activity(23.0) == "approval"
     m.apply(Event("state", {"run": "paused_user"}, 24.0))
-    assert m.activity(25.0) == "paused"
+    assert m.activity(25.0) == "approval"  # moving mouse to answer keeps approval visible
     m.apply(Event("state", {"run": "stopped"}, 26.0))
     assert m.activity(27.0) == "stopped"
 

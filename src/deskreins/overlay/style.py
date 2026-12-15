@@ -33,12 +33,13 @@ LOOK: dict[str, tuple[RGB | None, float]] = {
     "observing": (None, 1.0),
     "thinking": (None, 0.6),
     "approval": (AMBER, 1.0),
+    "waiting": (CYAN, 0.45),
     "paused": (AMBER, 0.85),
     "stopped": (RED, 0.9),
     "refused": (ORANGE, 0.95),
 }
 
-_TITLED = frozenset({"approval", "paused", "stopped"})
+_TITLED = frozenset({"approval", "waiting", "paused", "stopped"})
 
 
 def title_for(activity: str) -> str:

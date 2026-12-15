@@ -5,6 +5,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from ..events import Event
+from ..i18n import t
 
 # "blocked" is not sticky: a refusal shows its notice, then hides after idle like any
 # other activity (otherwise one refused call would pin the overlay on screen).
@@ -21,6 +22,16 @@ _RETRY_CODES = frozenset({"stale_target", "bad_target", "bad_args", "bad_keys", 
                           "timeout", "paused", "no_observation", "busy"})
 
 
+@dataclass(frozen=True)
+class ApprovalMeta:
+    kind: str = "consequential"
+    allow_always: bool = True
+    risk: str = ""
+    provenance: str = ""
+    deadline: float | None = None
+    timeout_s: float = 0.0
+
+
 @dataclass
 class OverlayModel:
     client: str = ""
@@ -32,8 +43,11 @@ class OverlayModel:
     started_at: float | None = None
     trail: deque[tuple[str, bool]] = field(default_factory=lambda: deque(maxlen=5))
     pending_approval: tuple[str, str] | None = None  # (request_id, prompt)
+    approval_meta: ApprovalMeta | None = None
     last_activity: float = 0.0
     capturing: bool = False
+    capture_excluded: bool = True
+    route: str = "gui"
     lease: str = "released"  # held|released|busy
     notice: str = ""  # highlighted warning, e.g. the reason an action was refused
     dodge_until: float = 0.0  # bubble sits in the opposite corner until this time
@@ -43,16 +57,31 @@ class OverlayModel:
         if k == "client":
             self.client = str(d.get("name", ""))
         elif k == "intent":
+            if self.last_activity > 0.0 and (ev.ts - self.last_activity) > SESSION_HOLD_S:
+                self.started_at = None
+                self.trail.clear()
+                self.plan = ""
+                self.step = 0
             self.why = str(d.get("why", ""))
             self.notice = ""
             self.capturing = False
+            self.route = str(d.get("route", "gui"))
             self.last_activity = ev.ts
             if self.started_at is None:
                 self.started_at = ev.ts
         elif k == "plan":
             self.plan = str(d.get("plan", ""))
             self.step = int(d["step"]) if "step" in d else self.step + 1
+            self.notice = ""
             self.last_activity = ev.ts
+        elif k == "waiting":
+            self.state = "waiting"
+            if d.get("why"):
+                self.why = str(d["why"])
+            self.capturing = False
+            self.last_activity = ev.ts
+            if self.started_at is None:
+                self.started_at = ev.ts
         elif k == "observation":
             self.state = "observing"
             self.capturing = True
@@ -60,6 +89,7 @@ class OverlayModel:
         elif k == "action_started":
             self.state = "acting"
             self.capturing = False
+            self.route = str(d.get("route", self.route))
             if d.get("app"):
                 self.target_app = str(d["app"])
             self.last_activity = ev.ts
@@ -73,21 +103,42 @@ class OverlayModel:
                 self.state = "idle"
         elif k == "blocked":
             self.state = "blocked"
-            self.notice = str(d.get("reason") or "bloqueado")
+            self.notice = str(d.get("reason") or t("notice.blocked"))
             self.capturing = False
             self.last_activity = ev.ts
         elif k == "overlay_dodge":
             self.dodge_until = ev.ts + _DODGE_HOLD_S
         elif k == "approval_request":
-            self.pending_approval = (str(d["request_id"]), str(d.get("prompt") or d.get("exe", "")))
+            rid = str(d["request_id"])
+            prompt = str(d.get("prompt") or d.get("exe", ""))
+            timeout_s = float(d.get("timeout_s", 0.0) or 0.0)
+            deadline = (ev.ts + timeout_s) if timeout_s > 0 else None
+            self.pending_approval = (rid, prompt)
+            self.approval_meta = ApprovalMeta(
+                kind=str(d.get("category", "consequential")),
+                allow_always=bool(d.get("allow_always", True)),
+                risk=str(d.get("risk", "")),
+                provenance=str(d.get("provenance", "")),
+                deadline=deadline,
+                timeout_s=timeout_s,
+            )
             self.state = "waiting"
             self.last_activity = ev.ts
         elif k == "approval_answer":
-            self.pending_approval = None
-            if self.state == "waiting":
-                self.state = "idle"
-            self.last_activity = ev.ts
+            req_id = d.get("request_id")
+            if req_id is None or (self.pending_approval and str(req_id) == self.pending_approval[0]):
+                self.pending_approval = None
+                self.approval_meta = None
+                ans = str(d.get("answer", ""))
+                if ans == "timeout":
+                    self.state = "blocked"
+                    self.notice = t("notice.timeout")
+                elif self.state == "waiting":
+                    self.state = "idle"
+                self.last_activity = ev.ts
         elif k == "state":
+            if d.get("warning"):
+                self.capture_excluded = False
             if "run" in d:
                 run = str(d["run"])
                 if run in _RUN_TO_STATE:
@@ -110,21 +161,25 @@ class OverlayModel:
                     self.lease = "held"
 
     def visible(self, now: float) -> bool:
+        if self.capturing and not self.capture_excluded:
+            return False
         if self.lease == "busy" and self.pending_approval is None:
             return False
-        if self.state in _STICKY_STATES or self.pending_approval is not None:
+        if self.state in _STICKY_STATES or self.pending_approval is not None or self.state == "waiting":
             return True
         return self.last_activity > 0.0 and (now - self.last_activity) <= SESSION_HOLD_S
 
     def activity(self, now: float) -> str:
-        """What the overlay says the agent is doing: stopped, paused, approval, refused,
-        observing, acting or thinking (between steps)."""
+        """What the overlay says the agent is doing: stopped, approval, paused, waiting,
+        refused, observing, acting or thinking (between steps)."""
         if self.state == "stopped":
             return "stopped"
-        if self.state == "paused":
-            return "paused"
         if self.pending_approval is not None:
             return "approval"
+        if self.state == "paused":
+            return "paused"
+        if self.state == "waiting":
+            return "waiting"
         if self.notice and self.notice.split(":", 1)[0].strip() not in _RETRY_CODES:
             return "refused"
         if self.last_activity > 0.0 and now - self.last_activity <= ACTIVE_S:

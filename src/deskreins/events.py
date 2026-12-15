@@ -7,8 +7,8 @@ import time
 from dataclasses import dataclass, field
 
 KINDS = (
-    "intent", "plan", "action_started", "action_done", "observation",
-    "blocked", "approval_request", "approval_answer", "state", "client",
+    "intent", "plan", "waiting", "action_started", "action_done", "observation",
+    "blocked", "approval_request", "approval_answer", "overlay_dodge", "state", "client",
 )
 
 
