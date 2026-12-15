@@ -1,91 +1,144 @@
-# deskreins
+<div align="center">
 
-**Let any AI agent use your Windows PC — while you keep the reins.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/banner-dark.svg">
+  <img alt="deskreins: let any AI agent use your Windows PC, while you keep the reins" src="docs/brand/banner-light.svg" width="720">
+</picture>
 
-[![CI](https://github.com/brunnoisrael/deskreins/actions/workflows/ci.yml/badge.svg)](https://github.com/brunnoisrael/deskreins/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/deskreins)](https://pypi.org/project/deskreins/)
-[![Python](https://img.shields.io/pypi/pyversions/deskreins)](https://pypi.org/project/deskreins/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+<p>
+  <a href="https://pypi.org/project/deskreins/"><img alt="PyPI" src="https://img.shields.io/pypi/v/deskreins?color=818CF8&label=pypi"></a>
+  <a href="https://pypi.org/project/deskreins/"><img alt="Python" src="https://img.shields.io/pypi/pyversions/deskreins?color=38BDF8"></a>
+  <a href="https://github.com/brunnoisrael/deskreins/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/brunnoisrael/deskreins/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://registry.modelcontextprotocol.io/v0/servers?search=io.github.brunnoisrael/deskreins"><img alt="MCP Registry" src="https://img.shields.io/badge/MCP%20Registry-listed-C084FC"></a>
+  <img alt="Windows 10 | 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2DD4BF">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-64748B"></a>
+</p>
 
-deskreins is a [Model Context Protocol](https://modelcontextprotocol.io) server that gives coding agents —
-Claude Code, Codex, opencode, Cursor, VS Code, Claude Desktop, or any MCP client — real mouse and keyboard
-control of a Windows desktop. Every app works, browsers and terminals included. A calm on-screen overlay
-shows what the agent is doing, one hotkey stops it, and password fields always ask you first.
+<p>
+  <b>Works with</b>&nbsp;
+  <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-subagent-D97757?logo=anthropic&logoColor=white">
+  <img alt="Codex" src="https://img.shields.io/badge/Codex%20CLI-skill-111827">
+  <img alt="opencode" src="https://img.shields.io/badge/opencode-subagent-0EA5E9">
+  <img alt="Gemini CLI" src="https://img.shields.io/badge/Gemini%20CLI-MCP-4285F4?logo=googlegemini&logoColor=white">
+  <img alt="Cursor" src="https://img.shields.io/badge/Cursor-MCP-000000?logo=cursor&logoColor=white">
+  <img alt="VS Code" src="https://img.shields.io/badge/VS%20Code-MCP-007ACC">
+  <img alt="Claude Desktop" src="https://img.shields.io/badge/Claude%20Desktop-MCP-D97757?logo=anthropic&logoColor=white">
+</p>
 
-![The overlay while an agent works in Excel: a glowing border, a ghost cursor and a status card](docs/images/overlay_acting.png)
+<p>
+  <a href="#-quick-start">Quick start</a> ·
+  <a href="#-connect-your-agent">Connect your agent</a> ·
+  <a href="#-tools">Tools</a> ·
+  <a href="#-safety-model">Safety model</a> ·
+  <a href="#-faq">FAQ</a> ·
+  <a href="#-roadmap">Roadmap</a>
+</p>
+
+</div>
+
+---
+
+**deskreins** is a [Model Context Protocol](https://modelcontextprotocol.io) server that gives AI agents real
+mouse and keyboard control of a Windows desktop. Every app works, browsers, terminals and legacy Win32
+included. A calm on-screen overlay shows what the agent is doing and why. One hotkey stops it, and
+password fields always ask you first.
+
+<div align="center">
+  <img src="docs/images/overlay_acting.png" width="860" alt="The overlay over a spreadsheet: glowing border, ghost cursor and the status card with the goal and the last steps">
+  <br><sub>The overlay as deskreins draws it: flowing border, ghost cursor, and a status card with the goal, the last steps and a Stop button.</sub>
+</div>
 
 <!-- mcp-name: io.github.brunnoisrael/deskreins -->
 
-## Why deskreins
+## ✨ Highlights
 
-- **Sees like a person, targets like a program.** `observe` returns a screenshot with numbered boxes
-  *and* the Windows UI Automation tree as text (`[12] Button "Save" @(640,410)`). Agents click by id or
-  by name instead of guessing pixels, and `zoom` reads small print.
-- **Honest feedback after every action.** Each result ends with an `after:` line: which window is in
-  front now and whether the screen really changed. Stale ids, covered windows and focus changes are
-  refused instead of silently clicking the wrong thing.
-- **Reliable input.** Any Unicode text, multi-monitor and per-monitor DPI, any key chord including the
-  Windows key. Long text is pasted atomically, and your clipboard is restored afterwards and kept out of
-  Win+V history. Apps like the new Notepad scramble fast synthetic keystrokes; deskreins doesn't.
-- **You keep the reins.**
-  - The overlay (border, status card, ghost cursor) is excluded from screenshots, so it never blinks
-    and never confuses the model.
-  - <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Pause</kbd> stops everything at once and releases held keys.
-  - Touching the mouse or keyboard mid-action pauses the agent until you are done.
-  - Typing into a password field asks you first, and that text never touches the clipboard.
-  - Two agents can't fight over the cursor: a cross-process input lease serializes them.
-- **Built for agent harnesses, not just raw MCP.** `deskreins install` wires up a dedicated `desktop`
-  subagent, a skill and an always-on note for opencode, Claude Code and Codex. Your main agent keeps a
-  small context and delegates screen work instead of spraying clicks.
+|  |  |
+|---|---|
+| 🎯 **Sees like a person, targets like a program** | `observe` returns a screenshot with numbered boxes *and* the Windows UI Automation tree as text (`[12] Button "Save" @(640,410)`). Agents click by id or by name instead of guessing pixels, and `zoom` reads small print. |
+| 🔍 **Honest feedback after every action** | Each result ends with `after:`: which window is in front now and whether the screen really changed. Stale ids, covered windows and moved targets are refused instead of clicking the wrong thing. Repeating the same failing call trips a loop guard. |
+| ⌨️ **Input that just works** | Any Unicode, multi-monitor and per-monitor DPI, any key chord including <kbd>Win</kbd>. Long text is pasted atomically, and your clipboard is restored and kept out of Win+V history. Apps like the new Notepad scramble fast synthetic keystrokes; deskreins doesn't. |
+| 🫱 **You keep the reins** | A border, a status card and a ghost cursor show every step, and they're excluded from screenshots so they never blink or confuse the model. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Pause</kbd> stops everything. Touching the mouse pauses the agent. Password fields ask first. |
+| 🧩 **Made for agent harnesses** | `deskreins install` sets up a dedicated `desktop` subagent, a skill and an always-on note for Claude Code, Codex and opencode. Your main agent keeps a small context and delegates screen work. |
+| 📐 **Standards first** | MCP tool annotations, server instructions, `isError` results, a PyPI package runnable with `uvx`, and a listing in the official MCP Registry. |
 
-<p align="center">
-  <img src="docs/images/card_approval.png" width="360" alt="Approval card: Allow, Always, Deny, Stop">
-  <img src="docs/images/card_stopped.png" width="360" alt="Stopped card with a Resume button">
-</p>
+<div align="center">
+  <img src="docs/images/card_approval.png" width="300" alt="Approval card with Allow, Always, Deny and Stop">
+  &nbsp;
+  <img src="docs/images/card_stopped.png" width="300" alt="Stopped card with a Resume button">
+  &nbsp;
+  <img src="docs/images/card_refused.png" width="300" alt="Card showing a refused action">
+</div>
 
-## Quick start
+## 🚀 Quick start
 
-Requirements: Windows 10 or 11 and [uv](https://docs.astral.sh/uv/) (or Python 3.11+ with pipx/pip).
+> [!NOTE]
+> Requires Windows 10 or 11. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first, or use Python 3.11+ with `pipx`.
 
 ```powershell
 uv tool install deskreins
+deskreins install --client claude-code     # or: codex, opencode
 ```
 
-Then connect your agent.
+Open your agent and ask for something on screen, for example *"open Excel, export the Q3 report as PDF to
+Documents"*. The overlay appears while it works.
 
-### Claude Code
+## 🔌 Connect your agent
+
+<details open>
+<summary><b>Claude Code</b>: dedicated <code>desktop</code> subagent</summary>
 
 ```powershell
-deskreins install --client claude-code            # this project (.claude/)
-deskreins install --client claude-code --scope global   # every project (~/.claude/)
+deskreins install --client claude-code                  # this project (.claude/)
+deskreins install --client claude-code --scope global   # all projects (~/.claude/)
 ```
 
-This writes a `desktop` subagent that declares the server inline, so only that subagent connects to it
-and your main session stays clean. It also writes a `desktop-control` skill and a rule in
-`.claude/rules/`. Accept the folder-trust prompt the first time you open the project.
+This writes `.claude/agents/desktop.md` with the server declared **inline**, so only that subagent
+connects to it and your main session never carries the screen tools. It also adds a `desktop-control`
+skill and an always-on rule in `.claude/rules/`. Accept the folder-trust prompt the first time.
+</details>
 
-### Codex CLI
+<details>
+<summary><b>Codex CLI</b>: tools plus a skill</summary>
 
 ```powershell
 deskreins install --client codex
 ```
 
-This registers the server in `.codex/config.toml`, adds the `desktop-control` skill under
-`.agents/skills/`, and appends a short marked block to `AGENTS.md`. Codex subagents inherit their
-parent's MCP servers, so here the main agent drives the screen itself, guided by the skill.
+This registers the server in `.codex/config.toml`, adds the `desktop-control` skill under `.agents/skills/`,
+and appends a short marked block to `AGENTS.md` without touching the rest of the file. Codex subagents
+inherit their parent's MCP servers, so the main agent drives the screen itself, guided by the skill.
+</details>
 
-### opencode
+<details>
+<summary><b>opencode</b>: dedicated <code>desktop</code> subagent</summary>
 
 ```powershell
 deskreins install --client opencode
 ```
 
-This writes a `desktop` subagent that alone may use the tools (a deny rule applies to every other
-agent), plus the skill and an `instructions` entry.
+This writes a `desktop` subagent that is the only agent allowed to use the tools (a deny rule covers the
+others), plus the skill and an entry in the config's `instructions`.
+</details>
 
-### Any other MCP client (Cursor, VS Code, Claude Desktop, Windsurf, Gemini CLI…)
+<details>
+<summary><b>Gemini CLI</b></summary>
 
-Use the standard entry:
+Add this to `~/.gemini/settings.json` or `.gemini/settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "deskreins": { "command": "uvx", "args": ["deskreins"], "timeout": 600000 }
+  }
+}
+```
+
+Gemini CLI appends the server's instructions to the system prompt. Leave `trust` off so you still
+confirm each tool call.
+</details>
+
+<details>
+<summary><b>Cursor · VS Code · Claude Desktop · Windsurf · any MCP client</b></summary>
 
 ```json
 {
@@ -95,72 +148,81 @@ Use the standard entry:
 }
 ```
 
-`deskreins config` prints the same entry, pointing at your installed copy. Clients that support
-[server instructions](https://modelcontextprotocol.io/specification/2025-06-18/schema#initializeresult)
-receive the usage guide automatically.
+`deskreins config` prints this entry pointing at your installed copy. In VS Code, the top-level key is
+`servers` instead of `mcpServers`.
+</details>
 
 To remove an integration, run `deskreins uninstall --client <name>` with the same `--scope`. It only
-deletes files it wrote, keeps a backup of every config it changed, and leaves the rest of `AGENTS.md`
-untouched.
+deletes files it wrote, backs up every config it changes, and leaves the rest of your `AGENTS.md` alone.
 
-## Tools
+## 🧰 Tools
 
-| Tool | What it does | Annotations |
-|---|---|---|
-| `observe` | Screenshot with numbered boxes, the front window's UI elements, and the list of open windows | read-only |
-| `screenshot` | Plain screenshot of the desktop, a monitor or a region | read-only |
-| `zoom` | Magnified view of a region, for small text | read-only |
-| `click` | Click an element id, a name or a point: left, right, middle, double, triple | destructive |
-| `type` | Type text into the focused control or a target, any Unicode | destructive |
-| `key` | Press any key or chord (`ctrl+s`, `alt+f4`, `win+r`…) | destructive |
-| `scroll` | Scroll at a target | — |
-| `drag` | Drag between two targets | destructive |
-| `focus_window` | Bring a window to the front by title, exe or handle | — |
-| `launch` | Start an app (`notepad`, `msedge`, `shell:AppsFolder\…`) or open a URL, and wait for its window | destructive |
-| `narrate` | Show the agent's plan in the overlay | read-only |
-| `wait` | Let the UI settle (max 30 s) | read-only |
+| Tool | What it does | Hints |
+|---|---|:---:|
+| `observe` | Screenshot with numbered boxes, the front window's UI elements and the open windows | 👁️ read-only |
+| `screenshot` | Plain screenshot of the desktop, a monitor or a region | 👁️ read-only |
+| `zoom` | Magnified view of a region, for small text | 👁️ read-only |
+| `click` | Click an element id, a name or a point: left, right or middle, single, double or triple | ✍️ destructive |
+| `type` | Type text into the focused control or a target, any Unicode | ✍️ destructive |
+| `key` | Press any key or chord: `ctrl+s`, `alt+f4`, `win+r` | ✍️ destructive |
+| `scroll` | Scroll at a target | ↕️ |
+| `drag` | Drag between two targets | ✍️ destructive |
+| `focus_window` | Bring a window to the front by title, exe or handle | ↕️ |
+| `launch` | Start an app (`notepad`, `msedge`, `shell:AppsFolder\…`) or open a URL, then wait for its window | ✍️ destructive |
+| `narrate` | Show the agent's plan in the overlay | 👁️ read-only |
+| `wait` | Let the UI settle (max 30 s) | 👁️ read-only |
 
-Every action takes a `why`, one short sentence shown to you in the overlay. Results are plain text
-with stable codes: `ok`, `stale_target`, `busy`, `paused` and `bad_args` mean "adjust and retry";
-`stopped`, `denied` and `blocked` mean "stop and tell the user".
+Every action takes a `why`, one short sentence shown to you in the overlay. Results are plain text with
+stable codes. `ok` means success. `stale_target`, `busy`, `paused` and `bad_args` mean "adjust and
+retry". `stopped`, `denied` and `blocked` mean "stop and tell the user". Refusals are returned with
+`isError: true`.
 
-## How it works
+## ⚙️ How it works
 
 ```mermaid
 flowchart LR
-    A[Main agent] -- delegates a goal --> S[desktop subagent]
+    U([You]) -. stop hotkey / takeover / approvals .-> D
+    A[Main agent] -- goal + done criteria --> S[desktop subagent]
     S -- MCP stdio --> D[deskreins]
     D --> P[Perception<br/>screen capture + UI Automation]
-    D --> I[Input<br/>SendInput, clipboard paste]
-    D --> G[Guards<br/>stale targets, password gate,<br/>stop hotkey, takeover, input lease]
-    D --> O[Overlay<br/>PySide6, excluded from capture]
+    D --> I[Input<br/>SendInput · atomic paste]
+    D --> G[Guards<br/>stale targets · password gate<br/>loop guard · input lease]
+    D --> O[Overlay<br/>PySide6 · excluded from capture]
 ```
 
-The loop each agent runs is **observe → act → read `after:` → observe**. Ids are bound to the
-observation that produced them. If the window moved, closed or got covered, the action is refused
-with `stale_target` rather than landing somewhere else.
+The agent loop is **observe → act → read `after:` → observe**. Ids are bound to the observation that
+produced them. If the window moved, closed or got covered, the action is refused with `stale_target`
+rather than landing somewhere else. The design follows published guidance and results on computer-use
+agents: hybrid UIA + set-of-marks perception (UFO2), post-action verification and loop guards against
+the most common failure modes (MAST), and consequence-based confirmation rather than input-type blocking
+(Anthropic, OpenAI and Google computer-use docs).
 
-## Safety model
+## 🛡️ Safety model
 
-deskreins gives an agent the same power you have at the keyboard, so it is designed around keeping
-you informed and able to interrupt, not around pretending the agent is sandboxed.
+deskreins gives an agent the same power you have at the keyboard. It is built to keep you informed
+and able to interrupt, not to pretend the agent is sandboxed.
 
-- **Visible:** an animated border and a status card are on screen whenever an agent works. The card
-  shows the current goal, the last steps and a Stop button.
-- **Interruptible:** the stop hotkey works system-wide. Physical input pauses the agent mid-action.
-- **Secrets:** typing into password fields needs your click on *Allow*. Typed text is redacted from the
-  local action log (`%APPDATA%\deskreins\actions.jsonl`).
-- **Denylist:** apps listed in `denied_apps` are never touched.
-- **Prompt injection:** screen content is untrusted. The server instructions tell the model to treat
-  on-screen text as data, but no tool can fully prevent a model from being misled by what it reads.
-  Supervise agents on sites and documents you don't trust.
-- **Windows limits:** the UAC secure desktop accepts no synthetic input (you click "Yes"). Windows
-  running as administrator can't be controlled from a normal process (UIPI); deskreins reports this
-  instead of failing silently.
+- **Visible.** An animated border and a status card are on screen whenever an agent acts. The card
+  shows the goal, the last steps and a Stop button.
+- **Interruptible.** The stop hotkey works system-wide and releases held keys. Physical input pauses
+  the agent mid-action.
+- **Secrets.** Typing into a password field needs your click on *Allow*. That text is typed key by key
+  and never placed on the clipboard. The local action log (`%APPDATA%\deskreins\actions.jsonl`)
+  redacts every typed value.
+- **Consequences, not clicks.** Agents are told to stop and ask before a final step you didn't
+  explicitly request: paying, sending a message, deleting permanently, accepting terms. Apps in
+  `denied_apps` are never touched.
+- **Prompt injection.** Text on the screen is untrusted, and every observation labels it as data. No
+  tool can fully stop a model from being misled by what it reads, so supervise agents on sites and
+  documents you don't trust.
 
-## Configuration
+> [!WARNING]
+> Run agents with deskreins on a machine and account you are comfortable letting them use. Prefer a
+> separate Windows user or a VM for unattended or experimental work.
 
-Optional settings live in `%APPDATA%\deskreins\config.toml`:
+## ⚙️ Configuration
+
+Optional. Settings live in `%APPDATA%\deskreins\config.toml`:
 
 ```toml
 stop_hotkey = "ctrl+alt+pause"
@@ -171,7 +233,63 @@ bubble_corner = "bottom-right"
 max_image_edge = 1568             # longest screenshot side sent to the model
 ```
 
-## Development
+## ❓ FAQ
+
+<details>
+<summary><b>Why a subagent instead of giving the tools to my main agent?</b></summary>
+
+Screenshots and UI trees are large. A dedicated subagent keeps them out of your coding agent's
+context, gets a focused prompt (observe → act → verify, done/partial/blocked), and hands back a short
+report. It is the "agents as tools" pattern that Anthropic and OpenAI both recommend.
+</details>
+
+<details>
+<summary><b>How is this different from other Windows MCP servers?</b></summary>
+
+Most expose raw input. deskreins adds what an agent needs to finish real tasks and what you need to
+trust it: honest post-action feedback, stale-target refusal, a loop guard, reliable text entry, an
+overlay that never blinks, a stop hotkey with takeover pause, and installers that set up a proper
+subagent for each harness.
+</details>
+
+<details>
+<summary><b>Does it work with local or free models?</b></summary>
+
+Yes. Any model that can call MCP tools and read images can use it. The prompts are written for weaker
+models too: they state what the agent *can* do, forbid invented restrictions, and include a
+persistence block so the agent doesn't stop after one step.
+</details>
+
+<details>
+<summary><b>Can it click "Yes" on UAC prompts or control admin apps?</b></summary>
+
+No. Windows runs UAC on a secure desktop that ignores synthetic input, so you click "Yes" yourself.
+Windows running as administrator can't receive input from a normal process (UIPI); deskreins says so
+and asks you to reopen the app normally.
+</details>
+
+<details>
+<summary><b>macOS or Linux?</b></summary>
+
+Not today. deskreins is built on Win32, UI Automation and SendInput.
+</details>
+
+## 🚧 Known limitations
+
+- Windows only. One interactive session, the one you are logged into.
+- UIA coverage depends on the app. Canvas-heavy apps (games, some Electron or Qt views) expose few
+  elements, and the agent then works from the screenshot.
+- Remote Desktop and virtual machine viewers forward input but hide their inner UI tree.
+
+## 🗺️ Roadmap
+
+- [ ] `wait_for` (window, text or element) to replace fixed waits
+- [ ] UIA patterns (`Invoke`, `SetValue`, `Toggle`) preferred over synthetic clicks
+- [ ] Batched actions validated against the UI tree before running
+- [ ] Vision fallback for controls UIA doesn't expose
+- [ ] Opt-in confirmation gate for consequential clicks (send, buy, delete) enforced by the server
+
+## 🛠️ Development
 
 ```powershell
 git clone https://github.com/brunnoisrael/deskreins
@@ -182,9 +300,14 @@ uv run pytest -m gui         # drives a real desktop: opens Notepad and overlay 
 uv run ruff check src tests
 ```
 
-Releases are tag-driven: pushing `vX.Y.Z` publishes to PyPI (trusted publishing) and to the
-official MCP Registry as `io.github.brunnoisrael/deskreins`.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Releases are tag-driven: pushing `vX.Y.Z` publishes to PyPI
+through trusted publishing and to the official MCP Registry as `io.github.brunnoisrael/deskreins`.
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
-## License
+## 📄 License
 
 [MIT](LICENSE) © Brunno Israel
+
+<div align="center">
+  <sub>If deskreins saves you clicks, a ⭐ helps others find it.</sub>
+</div>

@@ -157,6 +157,8 @@ def drain(q):
 
 
 def _content(res):
+    if hasattr(res, "isError"):  # CallToolResult: refusals and errors
+        return res.content
     return res[0] if isinstance(res, tuple) else res
 
 
@@ -711,3 +713,21 @@ async def test_tools_carry_standard_mcp_annotations(app):
     assert tools["click"].annotations.destructiveHint is True
     assert tools["scroll"].annotations.readOnlyHint is False
     assert all(t.title for t in tools.values())
+
+
+async def test_repeating_the_same_call_gets_a_loop_hint(app, deps):
+    args = {"keys": "ctrl+s", "why": "save"}
+    r1 = await call(app, "key", args)
+    r2 = await call(app, "key", args)
+    assert "hint:" not in r1 and "hint:" not in r2
+    r3 = await call(app, "key", args)
+    assert "same key with the same result 3 times" in r3
+    r4 = await call(app, "key", {"keys": "ctrl+o", "why": "open"})  # a different call resets it
+    assert "hint:" not in r4
+
+
+async def test_refusals_are_mcp_tool_errors(app):
+    res = await app.call_tool("click", {"target": 999, "why": "x"})
+    assert getattr(res, "isError", False) is True
+    ok = await app.call_tool("key", {"keys": "ctrl+s", "why": "save"})
+    assert not getattr(ok, "isError", False)

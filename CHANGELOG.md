@@ -27,3 +27,7 @@ First public release.
 - `deskreins install` for opencode, Claude Code and Codex (a desktop subagent or skill, plus an always-on
   note), `deskreins config` for any other MCP client, and `deskreins uninstall`, which keeps backups.
 - Release automation to PyPI and the official MCP Registry (`io.github.brunnoisrael/deskreins`).
+- Refusals and errors are MCP tool errors (`isError: true`); a loop guard flags the same call with the
+  same outcome three times in a row; observations label screen text as untrusted data.
+- Agents are told to ask before a final consequential step the user did not request (pay, send,
+  delete permanently, accept terms).
