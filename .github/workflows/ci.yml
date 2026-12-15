@@ -26,8 +26,9 @@ jobs:
       - run: uv run pytest -q -m "not gui"
       - run: uv build
       - name: Package installs and starts
+        shell: pwsh
         run: |
           uv venv smoke
-          uv pip install --python smoke dist/*.whl
+          uv pip install --python smoke (Get-Item dist/*.whl).FullName
           smoke\Scripts\deskreins --version
           smoke\Scripts\deskreins config
