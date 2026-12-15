@@ -57,7 +57,7 @@ quê. Uma tecla de atalho para tudo, e campos de senha sempre pedem sua permiss�
 |  |  |
 |---|---|
 | 🎯 **Enxerga como gente, mira como programa** | `observe` devolve um screenshot com caixas numeradas *e* a árvore do UI Automation do Windows em texto (`[12] Button "Save" @(640,410)`). O agente clica por id ou por nome em vez de chutar pixels, e o `zoom` lê letra miúda. |
-| 🔍 **Retorno honesto a cada ação** | Todo resultado termina com uma linha `after:` que diz qual janela está na frente e se a tela mudou de verdade. Ids vencidos, janelas cobertas e alvos que se moveram são recusados, em vez de clicar no lugar errado. Repetir a mesma chamada que falhou dispara um aviso de loop, e o `set_value` lê o campo de volta. |
+| 🔍 **Prova depois de cada ação** | Todo resultado termina com `after:`: `changed`, `no_change` ou `unverified`, a janela da frente, os elementos de UI que apareceram ou sumiram e se o texto digitado chegou mesmo ao campo. Passe `expect` e o servidor confere o resultado por você. Ids vencidos, janelas cobertas e coordenadas cuja tela mudou são recusados, em vez de clicar no lugar errado. |
 | ⌨️ **Digitação que funciona** | Qualquer Unicode, vários monitores e DPI por monitor, qualquer combinação de teclas, inclusive <kbd>Win</kbd>. Textos longos são colados de uma vez, e sua área de transferência é restaurada e fica fora do histórico do Win+V. Apps como o Bloco de Notas novo embaralham teclas sintéticas rápidas; o deskreins não. |
 | 🫱 **Você no controle** | Uma borda, um cartão de status e um cursor fantasma mostram cada passo, e ficam fora dos screenshots, então nunca piscam nem confundem o modelo. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Pause</kbd> para tudo. Mexer no mouse pausa o agente. Campos de senha pedem permissão. |
 | ⚡ **Menos idas e vindas** | `wait_for` retorna no instante em que uma janela ou um texto aparece, `batch` executa uma sequência previsível (validada antes, para no primeiro erro) e `set_value` preenche um campo numa chamada só, via UI Automation. |
@@ -175,9 +175,10 @@ arquivos que ele mesmo criou, faz backup de toda configuração que altera e nã
 | `narrate` | Mostra o plano do agente no overlay | 👁️ leitura |
 | `wait` | Pausa fixa, para quando não há nada específico a esperar | 👁️ leitura |
 
-Toda ação recebe um `why`, uma frase curta que aparece para você no overlay. Os resultados são texto com
-códigos estáveis. `ok` é sucesso. `stale_target`, `busy`, `paused` e `bad_args` significam "ajuste e tente
-de novo". `stopped`, `denied` e `blocked` significam "pare e avise o usuário". Recusas voltam com
+Toda ação recebe um `why`, uma frase curta que aparece para você no overlay, e um `expect` opcional
+(um texto ou janela que deve aparecer), que o servidor espera e confere. Os resultados são texto com
+códigos estáveis. `ok` é sucesso. `stale_target`, `unexpected`, `busy`, `paused` e `bad_args` significam
+"ajuste e tente de novo". `stopped`, `denied` e `blocked` significam "pare e avise o usuário". Recusas voltam com
 `isError: true`.
 
 ## ⚙️ Como funciona
@@ -211,7 +212,8 @@ e capaz de interromper, não para fingir que o agente está numa sandbox.
   teclado pausa o agente no meio da ação.
 - **Segredos.** Digitar num campo de senha exige seu clique em *Permitir*. Esse texto é digitado tecla a
   tecla e nunca passa pela área de transferência. O log local de ações
-  (`%APPDATA%\deskreins\actions.jsonl`) oculta todo texto digitado.
+  (`%APPDATA%\deskreins\actions.jsonl`) oculta todo texto digitado e é encadeado por hash:
+  `deskreins log --verify` mostra se alguma entrada foi editada ou apagada.
 - **Consequências, não cliques.** O agente é instruído a parar e perguntar antes de um passo final que
   você não pediu explicitamente: pagar, enviar uma mensagem, apagar de vez, aceitar termos. Com
   `confirm_consequential = true` isso vira regra: cliques em botões como *Enviar*, *Pagar* ou *Excluir*
@@ -233,6 +235,8 @@ stop_hotkey = "ctrl+alt+pause"
 denied_apps = ["keepass.exe"]     # nunca tocados
 confirm_password_typing = true
 confirm_consequential = false     # true: pergunta antes de clicar em Enviar, Pagar, Excluir, Publicar...
+semantic_after = true             # depois de cada ação, compara também os elementos de UI da janela
+coordinate_guard = true           # recusa clique por coordenada se a tela ali mudou
 language = "auto"                 # texto do overlay: auto (idioma do Windows), en, pt
 bubble_corner = "bottom-right"
 max_image_edge = 1568             # maior lado do screenshot enviado ao modelo
@@ -288,16 +292,40 @@ Por enquanto não. O deskreins é construído sobre Win32, UI Automation e SendI
 
 ## 🗺️ Roadmap
 
-- [x] `wait_for`: retorna no instante em que uma janela ou texto aparece ou some · *0.2*
-- [x] `set_value` pelo ValuePattern do UIA, com leitura de volta · *0.2*
-- [x] `batch`: várias ações por chamada, validadas contra a árvore de UI antes · *0.2*
-- [x] Confirmação opcional, imposta pelo servidor, para cliques com consequência (enviar, pagar, apagar) · *0.2*
-- [x] Instalador para o Gemini CLI · *0.2*
-- [ ] OCR (o OCR do Windows) para texto que o UI Automation não expõe
-- [ ] `Invoke` e `Toggle` do UIA em janelas de fundo, sem mexer no seu mouse
-- [ ] Aprovações por MCP elicitation nos clientes que suportam, além do overlay
-- [ ] Conjunto público de tarefas para medir a taxa de sucesso entre modelos, inclusive os pequenos e locais
-- [ ] Mais idiomas no overlay
+A direção: toda ação devolve a prova do que aconteceu, por qual caminho e com que confiança, e um
+benchmark público mostra o quanto isso muda o resultado do mesmo modelo.
+
+**Entregue**
+- [x] `wait_for`, `set_value`, `batch`, portão opcional de consequência, instalador do Gemini CLI · *0.2*
+- [x] Prova depois de cada ação: `changed` / `no_change` / `unverified`, os elementos de UI que
+  apareceram ou sumiram e a leitura de volta do texto digitado · *0.2*
+- [x] `expect` em toda ação, conferido pelo servidor; um batch para no primeiro que falhar · *0.2*
+- [x] Espera adaptativa, que retorna assim que a tela estabiliza, e uma guarda que recusa clique
+  por coordenada quando a tela ali mudou desde a observação · *0.2*
+- [x] Log de ações encadeado por hash, com `deskreins log --verify` · *0.2*
+
+**Próximos, com respaldo em resultados publicados**
+- [ ] Benchmark público: o mesmo modelo em camadas de ferramentas diferentes, mais tarefas de
+  prompt injection nativas do Windows (notificações, pop-ups, documentos)
+- [ ] Ações em segundo plano: `Invoke`/`Toggle`/`ExpandCollapse` do UIA primeiro, mensagens de
+  janela para controles Win32 clássicos, um `needs_foreground` explícito no resto, e o caminho
+  usado informado no `after:`
+- [ ] Espera por eventos do UI Automation, não só por diferença de quadros
+- [ ] OCR só onde o UI Automation não enxerga nada
+- [ ] Aprovação do plano no início via MCP elicitation, com poucas confirmações, por risco
+- [ ] Defesas de prompt injection do desktop: texto da tela marcado, guarda contra janela ou
+  notificação nova, proveniência de dados entre apps
+- [ ] Observações compactas: árvore de UI podada e um modo delta opcional
+- [ ] Releases assinadas, mais idiomas no overlay
+
+**Apostas de pesquisa**
+- [ ] Um resolvedor bayesiano de alvos que junta UIA, OCR e visão e responde "ambíguo" com
+  garantias conformais em vez de chutar
+- [ ] Thompson sampling que aprende, por app, qual jeito de agir funciona
+- [ ] Impressões digitais de tela e grafos de transição por app, para repetir tarefas recorrentes
+  gastando pouco
+- [ ] Observações guiadas por valor da informação e zoom dimensionado pela incerteza
+- [ ] Detecção estatística de loops e um grounder visual local opcional
 
 Ideias e votos são bem-vindos nas [issues](https://github.com/brunnoisrael/deskreins/issues).
 

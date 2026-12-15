@@ -16,10 +16,21 @@ All notable changes to this project are documented here. The format follows
 - `confirm_consequential` (off by default): the server asks in the overlay before a left click on
   buttons such as Send, Pay, Delete or Publish (English, Portuguese and Spanish names).
 - `deskreins install --client gemini`: Gemini CLI settings plus a managed `GEMINI.md` block.
+- Evidence after every action: the `after:` line now classifies the effect as `changed`, `no_change`
+  or `unverified`, lists the UI elements that appeared or went away in the front window, and after
+  `type` reads the focused field back to confirm the text landed (never for password fields).
+- `expect` on every action: a text or `{window, text, gone, timeout}` the server waits for; when it
+  does not happen the result is `unexpected` (an MCP tool error), which also stops a `batch`.
+- Coordinate guard: a click or typing target given as a point is refused with `stale_target` when
+  the screen around it changed since the observation (structural similarity below 0.8).
+- The action log is hash-chained, records the session and the outcome class of each call, and
+  `deskreins log [--tail N] [--verify]` shows it or checks that nothing was edited or removed.
 - Portuguese (Brazil) README.
 
 ### Changed
-- Agent prompts teach the new tools and use neutral, generic examples.
+- The post-action check waits until the screen is stable instead of a fixed 0.6 s: a screen that
+  changed and settled returns in about 0.2 s, animations are cut at 2 s and reported.
+- Agent prompts teach the new tools, `expect` and the evidence line, and use neutral examples.
 
 ## [0.1.0] - 2026-12-14
 

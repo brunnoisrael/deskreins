@@ -59,7 +59,7 @@ password fields always ask you first.
 |  |  |
 |---|---|
 | 🎯 **Sees like a person, targets like a program** | `observe` returns a screenshot with numbered boxes *and* the Windows UI Automation tree as text (`[12] Button "Save" @(640,410)`). Agents click by id or by name instead of guessing pixels, and `zoom` reads small print. |
-| 🔍 **Honest feedback after every action** | Each result ends with `after:`: which window is in front now and whether the screen really changed. Stale ids, covered windows and moved targets are refused instead of clicking the wrong thing. Repeating the same failing call trips a loop guard, and `set_value` reads the field back. |
+| 🔍 **Evidence after every action** | Each result ends with `after:`: `changed`, `no_change` or `unverified`, the window in front, the UI elements that appeared or went away, and whether typed text really landed in the field. Pass `expect` and the server checks the outcome for you. Stale ids, covered windows and coordinates whose screen changed are refused instead of clicking the wrong thing. |
 | ⌨️ **Input that just works** | Any Unicode, multi-monitor and per-monitor DPI, any key chord including <kbd>Win</kbd>. Long text is pasted atomically, and your clipboard is restored and kept out of Win+V history. Apps like the new Notepad scramble fast synthetic keystrokes; deskreins doesn't. |
 | 🫱 **You keep the reins** | A border, a status card and a ghost cursor show every step, and they're excluded from screenshots so they never blink or confuse the model. <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Pause</kbd> stops everything. Touching the mouse pauses the agent. Password fields ask first. |
 | ⚡ **Fewer round-trips** | `wait_for` returns the moment a window or text appears, `batch` runs a predictable sequence (validated up front, stops at the first failure) and `set_value` fills a field in one call through UI Automation. |
@@ -176,9 +176,10 @@ deletes files it wrote, backs up every config it changes, and leaves the rest of
 | `narrate` | Show the agent's plan in the overlay | 👁️ read-only |
 | `wait` | Fixed pause, for when there is nothing specific to wait for | 👁️ read-only |
 
-Every action takes a `why`, one short sentence shown to you in the overlay. Results are plain text with
-stable codes. `ok` means success. `stale_target`, `busy`, `paused` and `bad_args` mean "adjust and
-retry". `stopped`, `denied` and `blocked` mean "stop and tell the user". Refusals are returned with
+Every action takes a `why`, one short sentence shown to you in the overlay, and an optional `expect`
+(a text or window that should appear) that the server waits for and checks. Results are plain text with
+stable codes. `ok` means success. `stale_target`, `unexpected`, `busy`, `paused` and `bad_args` mean
+"adjust and retry". `stopped`, `denied` and `blocked` mean "stop and tell the user". Refusals are returned with
 `isError: true`.
 
 ## ⚙️ How it works
@@ -212,7 +213,8 @@ and able to interrupt, not to pretend the agent is sandboxed.
   the agent mid-action.
 - **Secrets.** Typing into a password field needs your click on *Allow*. That text is typed key by key
   and never placed on the clipboard. The local action log (`%APPDATA%\deskreins\actions.jsonl`)
-  redacts every typed value.
+  redacts every typed value and is hash-chained: `deskreins log --verify` shows whether any entry was
+  edited or removed.
 - **Consequences, not clicks.** Agents are told to stop and ask before a final step you didn't
   explicitly request: paying, sending a message, deleting permanently, accepting terms. Set
   `confirm_consequential = true` to make it a hard rule: clicks on buttons such as *Send*, *Pay* or
@@ -234,6 +236,8 @@ stop_hotkey = "ctrl+alt+pause"
 denied_apps = ["keepass.exe"]     # never touched
 confirm_password_typing = true
 confirm_consequential = false     # true: ask before clicking Send, Pay, Delete, Publish...
+semantic_after = true             # after each action, also diff the front window's UI elements
+coordinate_guard = true           # refuse a coordinate click if the screen there changed
 language = "auto"                 # overlay text: auto (Windows display language), en, pt
 bubble_corner = "bottom-right"
 max_image_edge = 1568             # longest screenshot side sent to the model
@@ -289,16 +293,38 @@ Not today. deskreins is built on Win32, UI Automation and SendInput.
 
 ## 🗺️ Roadmap
 
-- [x] `wait_for`: return the moment a window or text appears or goes away · *0.2*
-- [x] `set_value` through the UIA ValuePattern, with read-back · *0.2*
-- [x] `batch`: several actions per call, validated against the UI tree first · *0.2*
-- [x] Opt-in confirmation for consequential clicks (send, pay, delete), enforced by the server · *0.2*
-- [x] Gemini CLI installer · *0.2*
-- [ ] OCR fallback (Windows OCR) for text that UI Automation doesn't expose
-- [ ] UIA `Invoke` and `Toggle` for background windows, without moving your mouse
-- [ ] Approvals through MCP elicitation in clients that support it, besides the overlay
-- [ ] Public task suite that measures success rates across models, small local ones included
-- [ ] More overlay languages
+The direction: every action returns evidence of what happened, by which route and with what
+confidence, and a public benchmark shows what that changes for the same model.
+
+**Shipped**
+- [x] `wait_for`, `set_value`, `batch`, opt-in consequence gate, Gemini CLI installer · *0.2*
+- [x] Evidence after every action: `changed` / `no_change` / `unverified`, the UI elements that
+  appeared or went away, and a read-back of typed text · *0.2*
+- [x] `expect` on every action, checked by the server; a batch stops at the first unmet one · *0.2*
+- [x] Adaptive settle that returns as soon as the screen is stable, and a guard that refuses a
+  coordinate click when the screen there changed since the observation · *0.2*
+- [x] Hash-chained action log with `deskreins log --verify` · *0.2*
+
+**Next, backed by published results**
+- [ ] Public benchmark: the same model on different tool layers, plus Windows-native
+  prompt-injection tasks (toasts, pop-ups, documents)
+- [ ] Background actions: UIA `Invoke`/`Toggle`/`ExpandCollapse` first, window messages for classic
+  Win32 controls, an explicit `needs_foreground` otherwise, and the route reported in `after:`
+- [ ] Settle on UI Automation events, not only on frame differences
+- [ ] OCR only where UI Automation sees nothing
+- [ ] Plan approval up front through MCP elicitation, with few, risk-scored confirmations
+- [ ] Desktop prompt-injection defenses: datamarked screen text, a new-window and toast guard,
+  cross-app data provenance
+- [ ] Compact observations: a pruned UI tree and an opt-in delta mode
+- [ ] Signed releases, more overlay languages
+
+**Research bets**
+- [ ] A Bayesian target resolver that fuses UIA, OCR and vision and answers "ambiguous" with
+  conformal guarantees instead of guessing
+- [ ] Thompson sampling that learns, per app, which way of acting works
+- [ ] Per-app screen fingerprints and transition graphs to replay recurring tasks cheaply
+- [ ] Value-of-information observations and zoom sized by uncertainty
+- [ ] Statistical loop detection and an optional local visual grounder
 
 Ideas and votes are welcome in [issues](https://github.com/brunnoisrael/deskreins/issues).
 
