@@ -306,23 +306,24 @@ confidence, and a public benchmark shows what that changes for the same model.
   coordinate click when the screen there changed since the observation · *0.2*
 - [x] Hash-chained action log with `deskreins log --verify` and `--report` · *0.2+*
 - [x] Public benchmark suite (`deskreins-bench`) and head-to-head MCP harness, including
-  Windows-native prompt-injection tasks (toasts, pop-ups, documents) · *unreleased*
+  Windows-native prompt-injection tasks (toasts, pop-ups, documents) · *0.3*
 - [x] Background actions (`click(background=True)`): UIA `Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse`,
-  Win32 `PostMessage`, explicit `needs_foreground`, `invoke_menu`, UWP/UIPI checks, and route in `after:` · *unreleased*
-- [x] OCR fallback (`Windows.Media.Ocr`) restricted to UIA gaps · *unreleased*
-- [x] Risk-scored confirmations and MCP elicitation helper (never form-mode for secrets) · *unreleased*
-- [x] Desktop prompt-injection defenses: opt-in datamarking, new-window/toast guard, cross-app provenance · *unreleased*
-- [x] Compact observations: tree pruning, opt-in MDL delta mode, and image hash deduplication · *unreleased*
-- [x] Spanish (`es`) overlay language alongside English and Portuguese · *unreleased*
+  Win32 `PostMessage`, explicit `needs_foreground`, `invoke_menu`, UWP/UIPI checks, and route in `after:` · *0.3*
+- [x] UIA event-assisted settle (`UiaEventCounter`, `wait_quiescence`) · *0.3*
+- [x] OCR fallback (`Windows.Media.Ocr`) restricted to UIA gaps · *0.3*
+- [x] Risk-scored confirmations and MCP elicitation helper (never form-mode for secrets) · *0.3*
+- [x] Desktop prompt-injection defenses: opt-in datamarking, new-window/toast guard, cross-app provenance · *0.3*
+- [x] Compact observations: tree pruning, opt-in MDL delta mode, and image hash deduplication · *0.3*
+- [x] Spanish (`es`) overlay language alongside English and Portuguese · *0.3*
 - [x] Bayesian + Mondrian conformal target resolver (`ConformalResolver`) and Thompson sampling
-  execution bandit (`ExecutionBandit`) · *unreleased*
+  execution bandit (`ExecutionBandit`) · *0.3*
+- [x] Per-app screen fingerprints and Markov transition graph (`screen_fingerprint`, `TransitionGraph`) · *0.3*
+- [x] Value-of-information screenshot gating and uncertainty-sized zoom (`voi`) · *0.3*
+- [x] Statistical loop guard (`LoopGuard`: k-repeat, period-2 alternation, progress CUSUM) and
+  `LocalGrounder` protocol seam · *0.3*
 
 **Next**
-- [ ] Settle on UI Automation events, not only on frame differences
 - [ ] Signed releases
-- [ ] Per-app screen fingerprints and transition graphs to replay recurring tasks cheaply
-- [ ] Value-of-information observations and zoom sized by uncertainty
-- [ ] Statistical loop detection and an optional local visual grounder
 
 Ideas and votes are welcome in [issues](https://github.com/brunnoisrael/deskreins/issues).
 

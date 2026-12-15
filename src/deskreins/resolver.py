@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Any, Protocol
 
 from .uia import Element
 
@@ -120,3 +121,11 @@ class ConformalResolver:
             entropy=round(entropy, 4),
             ambiguous=ambiguous,
         )
+
+
+class LocalGrounder(Protocol):
+    """Optional local visual grounder seam (B6) for regions with neither UIA nor OCR."""
+
+    def predict(self, image: Any, query: str) -> tuple[int, int, float] | None:
+        """Return (x, y, confidence) in image coords, or None if unavailable."""
+        ...

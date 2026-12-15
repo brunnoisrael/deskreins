@@ -305,25 +305,24 @@ benchmark público mostra o quanto isso muda o resultado do mesmo modelo.
   por coordenada quando a tela ali mudou desde a observação · *0.2*
 - [x] Log de ações encadeado por hash, com `deskreins log --verify` e `--report` · *0.2+*
 - [x] Benchmark público (`deskreins-bench`) e harness head-to-head, incluindo tarefas de prompt
-  injection nativas do Windows (notificações, pop-ups, documentos) · *unreleased*
+  injection nativas do Windows (notificações, pop-ups, documentos) · *0.3*
 - [x] Ações em segundo plano (`click(background=True)`): `Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse`
   do UIA, `PostMessage` Win32, `needs_foreground` explícito, `invoke_menu`, checagens UWP/UIPI e
-  rota no `after:` · *unreleased*
-- [x] OCR fallback (`Windows.Media.Ocr`) restrito às lacunas do UI Automation · *unreleased*
-- [x] Confirmações por risco e helper de MCP elicitation (sempre fora de form-mode para senhas) · *unreleased*
+  rota no `after:` · *0.3*
+- [x] Espera assistida por eventos do UI Automation (`UiaEventCounter`, `wait_quiescence`) · *0.3*
+- [x] OCR fallback (`Windows.Media.Ocr`) restrito às lacunas do UI Automation · *0.3*
+- [x] Confirmações por risco e helper de MCP elicitation (sempre fora de form-mode para senhas) · *0.3*
 - [x] Defesas de prompt injection do desktop: datamarking opcional, guarda de janela/toast nova e
-  proveniência entre apps · *unreleased*
-- [x] Observações compactas: poda de árvore, modo delta opt-in (MDL) e deduplicação de imagem · *unreleased*
-- [x] Idioma espanhol (`es`) no overlay além de inglês e português · *unreleased*
-- [x] Resolvedor bayesiano conformal (`ConformalResolver`) e bandit Thompson sampling (`ExecutionBandit`) · *unreleased*
+  proveniência entre apps · *0.3*
+- [x] Observações compactas: poda de árvore, modo delta opt-in (MDL) e deduplicação de imagem · *0.3*
+- [x] Idioma espanhol (`es`) no overlay além de inglês e português · *0.3*
+- [x] Resolvedor bayesiano conformal (`ConformalResolver`) e bandit Thompson sampling (`ExecutionBandit`) · *0.3*
+- [x] Impressões digitais de tela e grafo de transição de Markov por app (`screen_fingerprint`, `TransitionGraph`) · *0.3*
+- [x] Observação por valor da informação (VOI) e zoom dimensionado pela incerteza (`voi`) · *0.3*
+- [x] Detecção estatística de loops (`LoopGuard`) e interface plugável `LocalGrounder` · *0.3*
 
 **Próximos**
-- [ ] Espera por eventos do UI Automation, não só por diferença de quadros
 - [ ] Releases assinadas
-- [ ] Impressões digitais de tela e grafos de transição por app, para repetir tarefas recorrentes
-  gastando pouco
-- [ ] Observações guiadas por valor da informação e zoom dimensionado pela incerteza
-- [ ] Detecção estatística de loops e um grounder visual local opcional
 
 Ideias e votos são bem-vindos nas [issues](https://github.com/brunnoisrael/deskreins/issues).
 

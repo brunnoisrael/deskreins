@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-14
 
 ### Added
 - Background action ladder (`click(background=True)`): tries UIA `Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse`,
@@ -22,6 +22,13 @@ All notable changes to this project are documented here. The format follows
 - Bayesian + Mondrian conformal target resolver (`ConformalResolver`) and hierarchical Beta-Bernoulli
   Thompson sampling execution bandit (`ExecutionBandit`).
 - `deskreins log --report [--session ID]` behavioral session report and Spanish (`es`) overlay language.
+- UIA event-assisted settle monitor (`UiaEventCounter`, `wait_quiescence`).
+- Per-app screen structural fingerprinting and passive Markov transition graph (`screen_fingerprint`,
+  `TransitionGraph`).
+- Value-of-Information screenshot gating and uncertainty-sized zoom box (`should_attach_screenshot`,
+  `uncertainty_zoom_box`).
+- Statistical loop guard (`LoopGuard`: k-repetition, period-2 alternation, and progress CUSUM) and
+  pluggable `LocalGrounder` protocol seam.
 
 ## [0.2.0] - 2026-12-14
 
@@ -79,5 +86,6 @@ First public release.
 - Agents are told to ask before a final consequential step the user did not request (pay, send,
   delete permanently, accept terms).
 
+[0.3.0]: https://github.com/brunnoisrael/deskreins/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/brunnoisrael/deskreins/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/brunnoisrael/deskreins/releases/tag/v0.1.0

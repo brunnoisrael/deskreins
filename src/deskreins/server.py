@@ -41,6 +41,7 @@ from .dpi import enable_dpi_awareness
 from .events import EventBus
 from .i18n import set_language, t
 from .keys import VK_CONTROL, VK_INSERT, VK_SHIFT, parse_keys
+from .loopguard import LoopGuard, StepRecord
 from .ocr import needs_ocr, ocr_elements
 from .safety.approval import ApprovalBroker
 from .safety.control import ControlState, RunState
@@ -323,6 +324,7 @@ class _Server:
         self._ui_too_big: set[int] = set()  # windows whose UI tree is too big to diff
         self._last_sig: tuple | None = None  # loop guard (see _repeat_hint)
         self._streak = 0
+        self._loop_guard = LoopGuard(repeat_limit=_REPEAT_LIMIT)
         self._win_guard = NewWindowGuard()
         self._provenance = ProvenanceTracker()
         self._last_img_digest: str | None = None
@@ -614,19 +616,12 @@ class _Server:
         return result
 
     def _repeat_hint(self, tool: str, args: dict, result: str) -> str:
-        """Loop guard: the same call with the same outcome several times in a row is the most
-        common way agents get stuck (MAST: step repetition; Malva: no-progress loops)."""
+        """Statistical loop guard: k-repetition, period-2 alternation, and stalled progress."""
         if tool in ("wait", "narrate"):
             return ""
         outcome = result.split(":", 1)[0] + ("|nochange" if "NO visible change" in result else "")
-        sig = (tool, repr(sorted(args.items())), outcome)
-        self._streak = self._streak + 1 if sig == self._last_sig else 1
-        self._last_sig = sig
-        if self._streak < _REPEAT_LIMIT:
-            return ""
-        return (f"\nhint: this is the same {tool} with the same result {self._streak} times in a "
-                "row. Stop repeating it: observe and try another way (another element, a keyboard "
-                "shortcut, scroll, wait for the app), or report partial with what you see.")
+        hint = self._loop_guard.record(StepRecord(tool, repr(sorted(args.items())), outcome))
+        return hint or ""
 
     def _do(self, tool: str, point: tuple[int, int] | None, window: WindowInfo | None,
             action: Callable[[], Any], recheck: Callable[[], None] | None = None) -> Any:
