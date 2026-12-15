@@ -55,8 +55,31 @@ _STRINGS: dict[str, dict[str, str]] = {
         "prompt.consequential": ('Permitir que o agente clique em "{what}"? '
                                  "Isso pode enviar, pagar, apagar ou publicar algo."),
     },
+    "es": {
+        "title.default": "IA controlando esta computadora",
+        "title.approval": "Se necesita tu confirmación",
+        "title.paused": "En pausa: tomaste el control",
+        "title.stopped": "Detenido por ti",
+        "sub.acting": "actuando",
+        "sub.observing": "mirando la pantalla",
+        "sub.thinking": "pensando en el siguiente paso",
+        "sub.approval": "esperando tu respuesta",
+        "sub.paused": "continúa solo cuando dejes de usar la PC",
+        "sub.stopped": "haz clic en Reanudar para continuar",
+        "sub.refused": "una acción fue rechazada",
+        "btn.allow": "Permitir",
+        "btn.always": "Siempre",
+        "btn.deny": "Denegar",
+        "btn.stop": "Detener",
+        "btn.resume": "Reanudar",
+        "hint.stop": "{hotkey} para detener",
+        "prompt.password": "¿Permitir que el agente escriba en un campo de contraseña?",
+        "prompt.consequential": ('¿Permitir que el agente haga clic en "{what}"? '
+                                 "Esto puede enviar, pagar, eliminar o publicar algo."),
+    },
 }
 LANGUAGES = tuple(_STRINGS)
+_LANG_SPANISH = 0x0A
 _LANG_PORTUGUESE = 0x16  # PRIMARYLANGID of a Windows LANGID
 _current: str | None = None
 
@@ -67,8 +90,11 @@ def detect() -> str:
         return env
     if sys.platform == "win32":
         try:
-            if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == _LANG_PORTUGUESE:
+            primary = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF
+            if primary == _LANG_PORTUGUESE:
                 return "pt"
+            if primary == _LANG_SPANISH:
+                return "es"
         except (AttributeError, OSError):
             pass
     return "en"

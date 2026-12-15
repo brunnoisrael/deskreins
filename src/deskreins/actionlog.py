@@ -149,3 +149,34 @@ def verify(path: Path) -> Verification:
             prev = e["hash"]
             entries += 1
     return Verification(entries, legacy, None)
+
+
+def session_report(path: Path, session: str | None = None) -> str:
+    """Export a human- and judge-readable behavioral narrative from the action log."""
+    p = Path(path)
+    if not p.exists():
+        return "session_report: no log file"
+    rows: list[dict] = []
+    with p.open(encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    if not rows:
+        return "session_report: empty log"
+    target_session = session or rows[-1].get("session", "")
+    mine = [r for r in rows if r.get("session", "") == target_session] if target_session else rows
+    if not mine:
+        return f"session_report: no entries for session {target_session!r}"
+    counts: dict[str, int] = {}
+    for r in mine:
+        eff = r.get("effect", "unknown")
+        counts[eff] = counts.get(eff, 0) + 1
+    summary = ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))
+    lines = [f"session={target_session} steps={len(mine)} ({summary})"]
+    for idx, r in enumerate(mine, 1):
+        lines.append(f"{idx}. [{r.get('effect', '?')}] {r.get('tool', '?')}: {r.get('why', '')}")
+    return "\n".join(lines)

@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Background action ladder (`click(background=True)`): tries UIA `Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse`,
+  then Win32 `PostMessage`, or returns `needs_foreground`; reports the route (`via ...`) in `after:`.
+- `invoke_menu`: invokes menu items by path (e.g. `File > Save`) via UIA or Win32 `WM_COMMAND`.
+- UWP `ApplicationFrameHost` child-process resolution and `TokenIntegrityLevel` UIPI checks.
+- `deskreins-bench` (`bench/`): public benchmark suite (core, Cua Driver Bench v2-aligned, and
+  Windows-native prompt-injection tasks) with deterministic checkers and head-to-head MCP runner.
+- OCR fallback (`Windows.Media.Ocr`) restricted to UIA gaps, returning clickable `OcrText` elements.
+- Desktop prompt-injection defenses: opt-in datamarking (`datamark_text`), new-window/toast guard
+  (`toast_guard`), and cross-app URL provenance tracking.
+- Risk-scored confirmations (`assess_risk`) and MCP elicitation helper (`try_elicit_confirm`).
+- Compact observations: UIA tree pruning (`compact_observe`), opt-in MDL delta mode (`delta_observe` /
+  `observe(delta=True)`), and image hash deduplication.
+- Bayesian + Mondrian conformal target resolver (`ConformalResolver`) and hierarchical Beta-Bernoulli
+  Thompson sampling execution bandit (`ExecutionBandit`).
+- `deskreins log --report [--session ID]` behavioral session report and Spanish (`es`) overlay language.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

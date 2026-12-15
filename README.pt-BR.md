@@ -159,12 +159,13 @@ arquivos que ele mesmo criou, faz backup de toda configuração que altera e nã
 
 | Ferramenta | O que faz | Dica MCP |
 |---|---|:---:|
-| `observe` | Screenshot com caixas numeradas, os elementos da janela da frente e as janelas abertas | 👁️ leitura |
+| `observe` | Screenshot com caixas numeradas, elementos da janela da frente (com fallback OCR) e janelas abertas; aceita `delta=True` | 👁️ leitura |
 | `screenshot` | Screenshot simples do desktop, de um monitor ou de uma região | 👁️ leitura |
 | `zoom` | Visão ampliada de uma região, para texto pequeno | 👁️ leitura |
-| `click` | Clica num id, num nome ou num ponto: esquerdo, direito ou do meio, simples, duplo ou triplo | ✍️ altera |
+| `click` | Clica num id, num nome ou num ponto (aceita `background=True` via UIA / PostMessage) | ✍️ altera |
 | `type` | Digita no controle focado ou num alvo, qualquer Unicode | ✍️ altera |
 | `set_value` | Troca o valor de um campo via UI Automation e lê de volta | ✍️ altera |
+| `invoke_menu` | Aciona um item de menu por caminho (ex. `File > Save`) sem abrir o menu | ✍️ altera |
 | `key` | Pressiona qualquer tecla ou atalho: `ctrl+s`, `alt+f4`, `win+r` | ✍️ altera |
 | `scroll` | Rola num alvo | ↕️ |
 | `drag` | Arrasta entre dois alvos | ✍️ altera |
@@ -302,26 +303,23 @@ benchmark público mostra o quanto isso muda o resultado do mesmo modelo.
 - [x] `expect` em toda ação, conferido pelo servidor; um batch para no primeiro que falhar · *0.2*
 - [x] Espera adaptativa, que retorna assim que a tela estabiliza, e uma guarda que recusa clique
   por coordenada quando a tela ali mudou desde a observação · *0.2*
-- [x] Log de ações encadeado por hash, com `deskreins log --verify` · *0.2*
+- [x] Log de ações encadeado por hash, com `deskreins log --verify` e `--report` · *0.2+*
+- [x] Benchmark público (`deskreins-bench`) e harness head-to-head, incluindo tarefas de prompt
+  injection nativas do Windows (notificações, pop-ups, documentos) · *unreleased*
+- [x] Ações em segundo plano (`click(background=True)`): `Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse`
+  do UIA, `PostMessage` Win32, `needs_foreground` explícito, `invoke_menu`, checagens UWP/UIPI e
+  rota no `after:` · *unreleased*
+- [x] OCR fallback (`Windows.Media.Ocr`) restrito às lacunas do UI Automation · *unreleased*
+- [x] Confirmações por risco e helper de MCP elicitation (sempre fora de form-mode para senhas) · *unreleased*
+- [x] Defesas de prompt injection do desktop: datamarking opcional, guarda de janela/toast nova e
+  proveniência entre apps · *unreleased*
+- [x] Observações compactas: poda de árvore, modo delta opt-in (MDL) e deduplicação de imagem · *unreleased*
+- [x] Idioma espanhol (`es`) no overlay além de inglês e português · *unreleased*
+- [x] Resolvedor bayesiano conformal (`ConformalResolver`) e bandit Thompson sampling (`ExecutionBandit`) · *unreleased*
 
-**Próximos, com respaldo em resultados publicados**
-- [ ] Benchmark público: o mesmo modelo em camadas de ferramentas diferentes, mais tarefas de
-  prompt injection nativas do Windows (notificações, pop-ups, documentos)
-- [ ] Ações em segundo plano: `Invoke`/`Toggle`/`ExpandCollapse` do UIA primeiro, mensagens de
-  janela para controles Win32 clássicos, um `needs_foreground` explícito no resto, e o caminho
-  usado informado no `after:`
+**Próximos**
 - [ ] Espera por eventos do UI Automation, não só por diferença de quadros
-- [ ] OCR só onde o UI Automation não enxerga nada
-- [ ] Aprovação do plano no início via MCP elicitation, com poucas confirmações, por risco
-- [ ] Defesas de prompt injection do desktop: texto da tela marcado, guarda contra janela ou
-  notificação nova, proveniência de dados entre apps
-- [ ] Observações compactas: árvore de UI podada e um modo delta opcional
-- [ ] Releases assinadas, mais idiomas no overlay
-
-**Apostas de pesquisa**
-- [ ] Um resolvedor bayesiano de alvos que junta UIA, OCR e visão e responde "ambíguo" com
-  garantias conformais em vez de chutar
-- [ ] Thompson sampling que aprende, por app, qual jeito de agir funciona
+- [ ] Releases assinadas
 - [ ] Impressões digitais de tela e grafos de transição por app, para repetir tarefas recorrentes
   gastando pouco
 - [ ] Observações guiadas por valor da informação e zoom dimensionado pela incerteza

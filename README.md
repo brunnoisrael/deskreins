@@ -160,12 +160,13 @@ deletes files it wrote, backs up every config it changes, and leaves the rest of
 
 | Tool | What it does | Hints |
 |---|---|:---:|
-| `observe` | Screenshot with numbered boxes, the front window's UI elements and the open windows | 👁️ read-only |
+| `observe` | Screenshot with numbered boxes, the front window's UI elements (with OCR fallback) and open windows; supports `delta=True` | 👁️ read-only |
 | `screenshot` | Plain screenshot of the desktop, a monitor or a region | 👁️ read-only |
 | `zoom` | Magnified view of a region, for small text | 👁️ read-only |
-| `click` | Click an element id, a name or a point: left, right or middle, single, double or triple | ✍️ destructive |
+| `click` | Click an element id, a name or a point (supports `background=True` via UIA / PostMessage) | ✍️ destructive |
 | `type` | Type text into the focused control or a target, any Unicode | ✍️ destructive |
 | `set_value` | Replace a field's value through UI Automation and read it back | ✍️ destructive |
+| `invoke_menu` | Invoke a menu item by path (e.g. `File > Save`) without opening menus visually | ✍️ destructive |
 | `key` | Press any key or chord: `ctrl+s`, `alt+f4`, `win+r` | ✍️ destructive |
 | `scroll` | Scroll at a target | ↕️ |
 | `drag` | Drag between two targets | ✍️ destructive |
@@ -303,25 +304,22 @@ confidence, and a public benchmark shows what that changes for the same model.
 - [x] `expect` on every action, checked by the server; a batch stops at the first unmet one · *0.2*
 - [x] Adaptive settle that returns as soon as the screen is stable, and a guard that refuses a
   coordinate click when the screen there changed since the observation · *0.2*
-- [x] Hash-chained action log with `deskreins log --verify` · *0.2*
+- [x] Hash-chained action log with `deskreins log --verify` and `--report` · *0.2+*
+- [x] Public benchmark suite (`deskreins-bench`) and head-to-head MCP harness, including
+  Windows-native prompt-injection tasks (toasts, pop-ups, documents) · *unreleased*
+- [x] Background actions (`click(background=True)`): UIA `Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse`,
+  Win32 `PostMessage`, explicit `needs_foreground`, `invoke_menu`, UWP/UIPI checks, and route in `after:` · *unreleased*
+- [x] OCR fallback (`Windows.Media.Ocr`) restricted to UIA gaps · *unreleased*
+- [x] Risk-scored confirmations and MCP elicitation helper (never form-mode for secrets) · *unreleased*
+- [x] Desktop prompt-injection defenses: opt-in datamarking, new-window/toast guard, cross-app provenance · *unreleased*
+- [x] Compact observations: tree pruning, opt-in MDL delta mode, and image hash deduplication · *unreleased*
+- [x] Spanish (`es`) overlay language alongside English and Portuguese · *unreleased*
+- [x] Bayesian + Mondrian conformal target resolver (`ConformalResolver`) and Thompson sampling
+  execution bandit (`ExecutionBandit`) · *unreleased*
 
-**Next, backed by published results**
-- [ ] Public benchmark: the same model on different tool layers, plus Windows-native
-  prompt-injection tasks (toasts, pop-ups, documents)
-- [ ] Background actions: UIA `Invoke`/`Toggle`/`ExpandCollapse` first, window messages for classic
-  Win32 controls, an explicit `needs_foreground` otherwise, and the route reported in `after:`
+**Next**
 - [ ] Settle on UI Automation events, not only on frame differences
-- [ ] OCR only where UI Automation sees nothing
-- [ ] Plan approval up front through MCP elicitation, with few, risk-scored confirmations
-- [ ] Desktop prompt-injection defenses: datamarked screen text, a new-window and toast guard,
-  cross-app data provenance
-- [ ] Compact observations: a pruned UI tree and an opt-in delta mode
-- [ ] Signed releases, more overlay languages
-
-**Research bets**
-- [ ] A Bayesian target resolver that fuses UIA, OCR and vision and answers "ambiguous" with
-  conformal guarantees instead of guessing
-- [ ] Thompson sampling that learns, per app, which way of acting works
+- [ ] Signed releases
 - [ ] Per-app screen fingerprints and transition graphs to replay recurring tasks cheaply
 - [ ] Value-of-information observations and zoom sized by uncertainty
 - [ ] Statistical loop detection and an optional local visual grounder

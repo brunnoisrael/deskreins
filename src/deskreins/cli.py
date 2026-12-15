@@ -50,6 +50,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tail", type=int, default=20, help="how many entries to show (default 20)")
     p.add_argument("--verify", action="store_true",
                    help="check that no entry was edited, removed or reordered")
+    p.add_argument("--report", action="store_true",
+                   help="print a behavioral session narrative from the action log")
+    p.add_argument("--session", default=None, help="session id for --report (default latest)")
 
     sub.add_parser("config", help="print the mcpServers JSON entry for any MCP client "
                                   "(Cursor, VS Code, Claude Desktop, Windsurf, Gemini CLI...)")
@@ -98,12 +101,15 @@ def main(argv: list[str] | None = None) -> int:
 def _log_command(args) -> int:
     import time
 
-    from .actionlog import verify
+    from .actionlog import session_report, verify
     from .config import config_dir
 
     path = config_dir() / "actions.jsonl"
     if not path.exists():
         print(f"no action log yet ({path})")
+        return 0
+    if args.report:
+        print(session_report(path, session=args.session))
         return 0
     if args.verify:
         v = verify(path)
