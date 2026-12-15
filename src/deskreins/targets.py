@@ -6,6 +6,7 @@ import os
 import re
 import threading
 from dataclasses import dataclass
+from typing import Any
 
 from .capture import ScreenMap
 from .uia import Element
@@ -31,6 +32,7 @@ class Observation:
     window: WindowInfo | None
     taken_at: float
     gen: int = 0  # assigned by ObservationStore.set, monotonically increasing
+    image: Any = None  # grayscale copy of the screenshot, for the coordinate-click guard
 
 
 class ObservationStore:

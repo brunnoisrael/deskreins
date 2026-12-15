@@ -126,12 +126,14 @@ def deps(tmp_path, monkeypatch):
         approval_timeout_s=0.3, sleep=lambda s: d.slept.append(s),
         focused_is_password=lambda: d.pwd_checks.append("focused") or d.focused_pwd,
         point_is_password=lambda x, y: d.pwd_checks.append(("point", x, y)) or d.point_pwd,
+        focused_info=lambda: d.focus_info,
         stop_control_available=lambda: d.stop_ok,
     )
     d.slept = []
     d.pwd_checks = []
     d.focused_pwd = False
     d.point_pwd = False
+    d.focus_info = None
     d.stop_ok = True
     yield d
     d.lease.release()
@@ -660,22 +662,26 @@ async def test_after_line_reports_no_change_and_change(app, deps):
     assert r.startswith("ok") and "\nafter: " in r
     assert 'front window "Doc - Notepad" (notepad.exe)' in r and "NO visible change" in r
 
-    # The click brings another window to front and repaints the screen.
+    # The click brings another window to front and repaints the screen, which then stays put.
     orig = deps.capture.capture
-    state = {"n": 0}
+    state = {"clicked": False}
 
     def capture(region=None, monitor=None, max_edge=1568):
         shot = orig(region, monitor, max_edge)
-        if max_edge == server_mod._PROBE_EDGE:
-            state["n"] += 1
-            if state["n"] % 2 == 0:  # the "after" probe
-                shot.image.paste((0, 0, 0), (0, 0, 40, 40))
+        if state["clicked"]:
+            shot.image.paste((0, 0, 0), (0, 0, 40, 40))
         return shot
 
+    def click(*a):
+        state["clicked"] = True
+        deps.wins.fg = UNKNOWN
+
     deps.capture.capture = capture
-    deps.inputs.click = lambda *a: setattr(deps.wins, "fg", UNKNOWN)
+    deps.inputs.click = click
+    deps.slept.clear()
     r = await call(app, "click", {"target": 2, "why": "open Paint"})
-    assert '"Paint" (mspaint.exe) [changed]' in r and "screen changed" in r
+    assert '"Paint" (mspaint.exe) [changed]' in r and "after: changed (settled in 0.2 s)" in r, r
+    assert sum(deps.slept) < 0.5  # a screen that changed and is stable returns early
 
 
 async def test_after_line_window_change_is_never_no_change(app, deps):
@@ -870,3 +876,130 @@ async def test_consequence_gate_asks_when_enabled(app, deps):
     assert (await call(app, "click", {"target": "Send", "why": "x"})).startswith("ok")  # remembered
     assert (await call(app, "click", {"target": "Save", "why": "x"})).startswith("ok")  # not gated
     assert len(deps.inputs.calls) == 3
+
+
+# ---- phase 1: evidence after actions, expect, settle, coordinate guard -------------------
+
+async def test_type_reads_the_text_back(app, deps):
+    deps.focus_info = ("Edit", "Search", "hello\r\nworld  ", False)
+    r = await call(app, "type", {"text": "hello\nworld", "why": "x"})
+    assert 'text: confirmed in Edit "Search"' in r, r
+    deps.focus_info = ("Edit", "Search", "something else", False)
+    r = await call(app, "type", {"text": "hello", "why": "x"})
+    assert 'text: NOT found in Edit "Search", which now shows "something else"' in r, r
+    deps.focus_info = ("Edit", "Password", None, True)
+    r = await call(app, "type", {"text": "pw", "why": "x"})
+    assert "text: not read back" in r and "pw" not in r.split("after:")[1], r
+    deps.focus_info = ("Document", "", None, False)
+    assert "text: unverified (Document does not expose its text)" in await call(
+        app, "type", {"text": "a", "why": "x"})
+
+
+async def test_after_line_lists_ui_elements_that_appeared(app, deps):
+    state = {"clicked": False}
+    ok_btn = Element(9, "OK", "Button", (10, 400, 60, 430), frozenset({"invoke"}), False, True, 5)
+
+    def snap(window, max_elements=300, timeout_s=2.0):
+        s = Snapshot([PWD, SAVE, OFF] + ([ok_btn] if state["clicked"] else []))
+        s.partial = None
+        return s
+    deps.snapshot = snap
+    deps.inputs.click = lambda *a: state.update(clicked=True)
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": 2, "why": "save"})
+    assert 'after: changed' in r and 'ui: +1 Button "OK"' in r, r
+
+
+async def test_semantic_after_can_be_turned_off(app, deps):
+    calls = []
+    deps.snapshot = lambda w, **k: calls.append(w) or fake_snapshot(w)
+    deps.cfg.semantic_after = False
+    await call(app, "key", {"keys": "ctrl+s", "why": "x"})
+    assert calls == []
+
+
+async def test_no_change_waits_for_a_late_reaction(app, deps):
+    deps.slept.clear()
+    r = await call(app, "key", {"keys": "ctrl+s", "why": "x"})
+    assert "no_change" in r
+    assert sum(deps.slept) == pytest.approx(0.65, abs=0.11)
+
+
+async def test_expect_met_and_unmet(app, deps):
+    r = await call(app, "key", {"keys": "ctrl+s", "why": "x", "expect": {"window": "paint"}})
+    assert r.startswith("ok") and "expect: met, window 'paint' appeared" in r, r
+    res = await app.call_tool("key", {"keys": "ctrl+s", "why": "x",
+                                      "expect": {"text": "Saved", "timeout": 1}})
+    text = res.content[0].text
+    assert res.isError is True and text.startswith(
+        "unexpected: the action ran but text 'Saved' did not appear within 1 s"), text
+    assert "ok: pressed ctrl+s" in text
+
+
+async def test_bad_expect_sends_nothing(app, deps):
+    r = await call(app, "key", {"keys": "ctrl+s", "why": "x", "expect": {"foo": 1}})
+    assert r.startswith("bad_args: expect does not take foo"), r
+    r = await call(app, "key", {"keys": "ctrl+s", "why": "x", "expect": {"gone": True}})
+    assert r.startswith("bad_args: expect needs window and/or text"), r
+    assert deps.inputs.calls == []
+
+
+async def test_batch_stops_when_an_expectation_fails(app, deps):
+    await call(app, "observe", {})
+    r = await call(app, "batch", {"why": "x", "steps": [
+        {"tool": "key", "keys": "ctrl+s", "expect": {"text": "Save As", "timeout": 0.5}},
+        {"tool": "type", "text": "report.pdf"}]})
+    assert r.startswith("unexpected: batch stopped at step 1/2 (key)"), r
+    assert [c[0] for c in deps.inputs.calls] == ["press"]
+
+
+async def test_coordinate_click_refused_when_the_screen_there_changed(app, deps):
+    await call(app, "observe", {})
+    orig = deps.capture.capture
+
+    def capture(region=None, monitor=None, max_edge=1568):
+        shot = orig(region, monitor, max_edge)
+        if region is not None:  # the guard's look at the target area: a pop-up appeared
+            shot.image.paste((0, 0, 0), (0, 0, shot.image.size[0] // 2, shot.image.size[1]))
+        return shot
+    deps.capture.capture = capture
+    r = await call(app, "click", {"target": {"x": 300, "y": 300}, "why": "x"})
+    assert r.startswith("stale_target: the screen around (300,300) changed since obs=1"), r
+    assert deps.inputs.calls == []
+    r = await call(app, "click", {"target": 2, "why": "x"})  # element targets use UIA checks
+    assert r.startswith("ok"), r
+    deps.cfg.coordinate_guard = False
+    await call(app, "observe", {})
+    assert (await call(app, "click", {"target": {"x": 300, "y": 300}, "why": "x"})).startswith("ok")
+
+
+async def test_coordinate_click_allowed_when_the_screen_is_the_same(app, deps):
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": {"x": 300, "y": 300}, "why": "x"})
+    assert r.startswith("ok"), r
+
+
+def test_ssim_and_text_normalization():
+    from deskreins.server import _norm_text, _ssim
+    a = Image.new("L", (40, 40), 200)
+    b = a.copy()
+    b.paste(0, (0, 0, 20, 40))
+    assert _ssim(a, a.copy()) == pytest.approx(1.0)
+    assert _ssim(a, b) < 0.8
+    assert _norm_text("a\r\nb\u00a0c  \r") == "a\nb c"
+
+
+async def test_ui_diff_skips_windows_too_big_to_snapshot(app, deps):
+    calls = []
+
+    def snap(window, max_elements=300, timeout_s=2.0):
+        calls.append(window.hwnd)
+        s = Snapshot([PWD, SAVE])
+        s.partial = "max_elements"
+        return s
+    deps.snapshot = snap
+    r = await call(app, "key", {"keys": "ctrl+s", "why": "x"})
+    assert "ui:" not in r
+    n = len(calls)
+    await call(app, "key", {"keys": "ctrl+s", "why": "x"})
+    assert len(calls) == n  # not snapshotted again this session

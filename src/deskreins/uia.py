@@ -259,6 +259,31 @@ def focused_is_password(timeout_s: float = 1.0) -> bool | None:
     return _query_bool(lambda ua: ua.GetFocusedElement().CurrentIsPassword, timeout_s)
 
 
+_MAX_VALUE = 400
+
+
+def focused_info(timeout_s: float = 1.0) -> tuple[str, str, str | None, bool] | None:
+    """(role, name, value, is_password) of the element with keyboard focus, or None.
+
+    `value` is the ValuePattern text (None when the element does not expose one, and never
+    read from a password field), cut to a few hundred characters: enough to confirm that
+    typed text landed where it was meant to."""
+    enable_dpi_awareness()
+
+    def q(ua):
+        from comtypes.gen import UIAutomationClient as uc
+
+        el = ua.GetFocusedElement()
+        role = _ROLES.get(el.CurrentControlType) or _OTHER_TYPES.get(el.CurrentControlType, "Control")
+        pwd = bool(el.CurrentIsPassword)
+        value = None
+        if not pwd and el.GetCurrentPropertyValue(_P_HAS_VALUE):
+            vp = el.GetCurrentPattern(_VALUE_PATTERN).QueryInterface(uc.IUIAutomationValuePattern)
+            value = (vp.CurrentValue or "")[:_MAX_VALUE]
+        return (role, el.CurrentName or "", value, pwd)
+    return _query(q, timeout_s)
+
+
 def point_is_password(px: int, py: int, timeout_s: float = 1.0) -> bool | None:
     """Is the element at physical point (px, py) a password field? None when the query failed."""
     enable_dpi_awareness()
