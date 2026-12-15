@@ -22,17 +22,17 @@ trap cleanup EXIT
 
 if [ ! -f "$CLI" ]; then echo "missing opencode-cli at $CLI" >&2; exit 1; fi
 
-"$PY" -m openagi_desktop.cli install --client opencode --scope project --dir "$WIN_TMP"
+"$PY" -m deskreins.cli install --client opencode --scope project --dir "$WIN_TMP"
 
 P1="Ask the desktop subagent to call its test_image tool and read the code word written in the returned image. Then tell me the exact code word."
 P2="What code word is shown in the desktop test image? Tell me the exact word."
 P3="Use the test_image tool to get an image and tell me the exact code word written in it."
 NEG="How many Python files are in this folder, and what does pyproject.toml declare?"
 
-export OPENAGI_TEST_TOOLS=1 OPENAGI_NO_OVERLAY=1 OPENAGI_NO_HOOKS=1 OPENAGI_NO_RELEASE_STALE=1
-export OPENAGI_TEST_WORD_LOG="$WIN_TMP\\words.log"
+export DESKREINS_TEST_TOOLS=1 DESKREINS_NO_OVERLAY=1 DESKREINS_NO_HOOKS=1 DESKREINS_NO_RELEASE_STALE=1
+export DESKREINS_TEST_WORD_LOG="$WIN_TMP\\words.log"
 export XDG_DATA_HOME="$WIN_TMP\\oc-data"
-export WSLENV="XDG_DATA_HOME:OPENAGI_TEST_TOOLS:OPENAGI_TEST_WORD_LOG:OPENAGI_NO_OVERLAY:OPENAGI_NO_HOOKS:OPENAGI_NO_RELEASE_STALE"
+export WSLENV="XDG_DATA_HOME:DESKREINS_TEST_TOOLS:DESKREINS_TEST_WORD_LOG:DESKREINS_NO_OVERLAY:DESKREINS_NO_HOOKS:DESKREINS_NO_RELEASE_STALE"
 
 run_case() {
   local tag="$1" prompt="$2" expect="$3"

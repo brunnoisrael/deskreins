@@ -2,7 +2,7 @@ import sys
 
 import pytest
 
-from openagi_desktop.dpi import enable_dpi_awareness, is_per_monitor_v2
+from deskreins.dpi import enable_dpi_awareness, is_per_monitor_v2
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")

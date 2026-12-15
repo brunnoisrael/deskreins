@@ -19,8 +19,8 @@ async def _session():
 
     params = StdioServerParameters(
         command=str(PY if PY.exists() else Path(sys.executable)),
-        args=["-m", "openagi_desktop.cli", "serve"],
-        env={"OPENAGI_NO_OVERLAY": "1", "OPENAGI_NO_HOOKS": "1", "OPENAGI_NO_RELEASE_STALE": "1",
+        args=["-m", "deskreins.cli", "serve"],
+        env={"DESKREINS_NO_OVERLAY": "1", "DESKREINS_NO_HOOKS": "1", "DESKREINS_NO_RELEASE_STALE": "1",
              "PYTHONPATH": str(ROOT / "src")},
         cwd=str(ROOT),
     )
@@ -35,7 +35,7 @@ async def _session():
 @pytest.mark.gui
 def test_stdio_initialize_list_observe():
     init, tools, res = asyncio.run(asyncio.wait_for(_session(), 90))
-    assert init.serverInfo.name == "openagi-desktop"
+    assert init.serverInfo.name == "deskreins"
     names = {t.name for t in tools}
     assert {"observe", "click", "type", "key", "drag", "wait"} <= names
     assert not res.isError

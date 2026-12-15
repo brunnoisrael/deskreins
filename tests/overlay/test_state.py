@@ -1,5 +1,5 @@
-from openagi_desktop.events import Event
-from openagi_desktop.overlay.state import ACTIVE_S, SESSION_HOLD_S, OverlayModel
+from deskreins.events import Event
+from deskreins.overlay.state import ACTIVE_S, SESSION_HOLD_S, OverlayModel
 
 
 def test_model_trail_and_idle():
@@ -73,8 +73,8 @@ def test_approval_timeout_clears_pending():
 
 
 def test_stop_resume_button_never_resumes_a_takeover_pause():
-    from openagi_desktop.overlay.controller import stop_resume_action
-    from openagi_desktop.safety.control import RunState
+    from deskreins.overlay.controller import stop_resume_action
+    from deskreins.safety.control import RunState
     # Pressing "Parar" mid-action: the press itself sets PAUSED_USER first.
     assert stop_resume_action(RunState.PAUSED_USER, "acting") == "stop"
     assert stop_resume_action(RunState.PAUSED_USER, "paused") == "stop"
@@ -120,7 +120,7 @@ def test_retry_codes_do_not_alarm_and_trail_uses_why():
 
 
 def test_animator_never_blinks_between_steps():
-    from openagi_desktop.overlay.controller import Animator
+    from deskreins.overlay.controller import Animator
     m = OverlayModel()
     a = Animator()
     m.apply(Event("intent", {"tool": "click", "why": "x"}, 100.0))
@@ -139,7 +139,7 @@ def test_animator_never_blinks_between_steps():
 
 
 def test_animator_tints_smoothly_when_stopped():
-    from openagi_desktop.overlay.controller import Animator
+    from deskreins.overlay.controller import Animator
     m = OverlayModel()
     a = Animator()
     m.apply(Event("intent", {"tool": "click", "why": "x"}, 0.0))
@@ -149,5 +149,5 @@ def test_animator_tints_smoothly_when_stopped():
     for i in range(1, 60):
         a.step(m, 0.2 + i / 60, 1 / 60)
         mixes.append(a.tone_mix)
-    assert all(b >= a_ for a_, b in zip(mixes, mixes[1:]))  # monotonic glide, no jumps
-    assert max(b - a_ for a_, b in zip(mixes, mixes[1:])) < 0.06 and mixes[-1] > 0.9
+    assert all(b >= a_ for a_, b in zip(mixes, mixes[1:], strict=False))  # monotonic glide, no jumps
+    assert max(b - a_ for a_, b in zip(mixes, mixes[1:], strict=False)) < 0.06 and mixes[-1] > 0.9

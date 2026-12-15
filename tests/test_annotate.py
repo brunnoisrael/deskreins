@@ -1,8 +1,8 @@
 from PIL import Image
 
-from openagi_desktop.annotate import annotate
-from openagi_desktop.capture import ScreenMap
-from openagi_desktop.uia import Element
+from deskreins.annotate import annotate
+from deskreins.capture import ScreenMap
+from deskreins.uia import Element
 
 
 def test_annotate_draws_label_pixels():

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 import uuid
@@ -54,12 +53,12 @@ def start_mock_llm(log_path: Path, *, direct_path: bool = False,
             )
             if direct_path:
                 js = (
-                    "try { const res = await tools['openagi-desktop'].test_image({}); "
+                    "try { const res = await tools['deskreins'].test_image({}); "
                     "return {ok: true, res}; } catch (e) { return {ok: false, err: String(e)}; }"
                 )
             sysmsg = msgs[0].get("content") if msgs else ""
             sysmsg = sysmsg if isinstance(sysmsg, str) else json.dumps(sysmsg)
-            has_desktop = "openagi-desktop" in sysmsg or bool(target)
+            has_desktop = "deskreins" in sysmsg or bool(target)
             name = None
             args = "{}"
             if not already and tool_names:

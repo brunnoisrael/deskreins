@@ -3,9 +3,9 @@ import time
 
 import pytest
 
-from openagi_desktop.capture import ScreenMap
-from openagi_desktop.uia import Element, Snapshot, classify, snapshot, summarize
-from openagi_desktop.windows import WindowInfo, launch, list_windows
+from deskreins.capture import ScreenMap
+from deskreins.uia import Element, Snapshot, classify, snapshot, summarize
+from deskreins.windows import WindowInfo, launch, list_windows
 
 
 def test_summarize_uses_image_coords():
@@ -43,7 +43,7 @@ def test_snapshot_notepad_has_edit_and_password_flag_false():
 
 
 def test_snapshot_returns_partial_on_timeout(monkeypatch):
-    from openagi_desktop import uia
+    from deskreins import uia
 
     def slow(window, max_elements, out, stop, state):
         out.append(("B", "Button", (0, 50, 10, 60), frozenset(), False, True, 1))
@@ -58,7 +58,7 @@ def test_snapshot_returns_partial_on_timeout(monkeypatch):
 
 
 def test_timeout_sets_partial_and_summarize_header(monkeypatch):
-    from openagi_desktop import uia
+    from deskreins import uia
 
     monkeypatch.setattr(uia, "_walk", lambda w, m, o, s, st: time.sleep(3))
     monkeypatch.setattr(uia, "_warm_up", lambda: None)
@@ -71,7 +71,7 @@ def test_timeout_sets_partial_and_summarize_header(monkeypatch):
 
 
 def test_walk_state_partial_propagates(monkeypatch):
-    from openagi_desktop import uia
+    from deskreins import uia
 
     def w(window, m, out, stop, state):
         state["partial"] = "max_elements"
@@ -83,7 +83,7 @@ def test_walk_state_partial_propagates(monkeypatch):
 
 
 def test_warmup_excluded_from_timeout(monkeypatch):
-    from openagi_desktop import uia
+    from deskreins import uia
 
     monkeypatch.setattr(uia, "_warm_up", lambda: time.sleep(1.0))
 
@@ -129,7 +129,7 @@ def test_classify_filter():
 
 
 def test_password_queries_fail_closed_on_hang(monkeypatch):
-    import openagi_desktop.uia as uia_mod
+    import deskreins.uia as uia_mod
     monkeypatch.setattr(uia_mod, "_warm_up", lambda: None)
     monkeypatch.setattr(uia_mod, "_automation", lambda: time.sleep(3))
     t0 = time.monotonic()
@@ -139,7 +139,7 @@ def test_password_queries_fail_closed_on_hang(monkeypatch):
 
 
 def test_password_queries_none_on_error(monkeypatch):
-    import openagi_desktop.uia as uia_mod
+    import deskreins.uia as uia_mod
     monkeypatch.setattr(uia_mod, "_warm_up", lambda: None)
 
     def boom():
@@ -150,13 +150,13 @@ def test_password_queries_none_on_error(monkeypatch):
 
 @pytest.mark.gui
 def test_password_queries_real_return_bool():
-    import openagi_desktop.uia as uia_mod  # read-only UIA queries
+    import deskreins.uia as uia_mod  # read-only UIA queries
     assert isinstance(uia_mod.focused_is_password(), bool)
     assert isinstance(uia_mod.point_is_password(5, 5), bool)
 
 
 def test_elements_are_clipped_to_their_window():
-    from openagi_desktop.uia import clip_to_window
+    from deskreins.uia import clip_to_window
     raw = [("Chat", "Button", (800, 820, 900, 920), frozenset(), False, True, 5),   # half below
            ("Hidden", "Button", (10, 900, 50, 950), frozenset(), False, True, 5),   # fully below
            ("Ok", "Button", (10, 10, 50, 30), frozenset(), False, True, 5)]

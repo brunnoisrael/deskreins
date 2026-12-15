@@ -4,12 +4,12 @@ from __future__ import annotations
 import sys
 import time
 
-from openagi_desktop.config import Config
-from openagi_desktop.events import EventBus
-from openagi_desktop.overlay.controller import start_overlay
-from openagi_desktop.safety.approval import ApprovalBroker
-from openagi_desktop.safety.control import ControlState
-from openagi_desktop.safety.policy import AppPolicy
+from deskreins.config import Config
+from deskreins.events import EventBus
+from deskreins.overlay.controller import start_overlay
+from deskreins.safety.approval import ApprovalBroker
+from deskreins.safety.control import ControlState
+from deskreins.safety.policy import AppPolicy
 
 
 def run_overlay_demo(duration_s: float = 30.0) -> None:

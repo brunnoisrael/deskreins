@@ -1,8 +1,8 @@
 import pytest
 from PIL import Image
 
-import openagi_desktop.capture as capture_mod
-from openagi_desktop.capture import ScreenMap, capture, list_monitors, virtual_rect
+import deskreins.capture as capture_mod
+from deskreins.capture import ScreenMap, capture, list_monitors, virtual_rect
 
 
 def test_screenmap_roundtrip():
@@ -34,7 +34,7 @@ def test_no_downscale_when_small(monkeypatch):
 
 
 def test_virtual_rect():
-    from openagi_desktop.capture import Monitor
+    from deskreins.capture import Monitor
 
     ms = [Monitor(0, (0, 0, 2560, 1440), 1.5, True), Monitor(1, (-1920, 0, 0, 1080), 1.0, False)]
     assert virtual_rect(ms) == (-1920, 0, 2560, 1440)

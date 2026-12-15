@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked
+      - run: uv run ruff check src tests
+      # GUI tests drive a real desktop (Notepad, overlay windows); CI runs the rest.
+      - run: uv run pytest -q -m "not gui"
+      - run: uv build
+      - name: Package installs and starts
+        run: |
+          uv venv smoke
+          uv pip install --python smoke dist/*.whl
+          smoke\Scripts\deskreins --version
+          smoke\Scripts\deskreins config

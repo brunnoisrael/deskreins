@@ -1,6 +1,6 @@
 import pytest
 
-from openagi_desktop.keys import VK_CONTROL, VK_LWIN, VK_SHIFT, parse_keys
+from deskreins.keys import VK_CONTROL, VK_LWIN, VK_SHIFT, parse_keys
 
 
 def test_parse_keys():

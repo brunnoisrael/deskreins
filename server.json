@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.brunnoisrael/deskreins",
+  "title": "deskreins",
+  "description": "Windows computer use for any agent: UIA + screenshots, visible overlay, stop key, safe typing.",
+  "repository": {
+    "url": "https://github.com/brunnoisrael/deskreins",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "deskreins",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": { "type": "stdio" }
+    }
+  ]
+}

@@ -7,21 +7,20 @@ import uuid
 import pytest
 from PIL import Image
 
-from openagi_desktop import server as server_mod
-from openagi_desktop import targets as targets_mod
-from openagi_desktop.actionlog import ActionLog
-from openagi_desktop.capture import Monitor, ScreenMap, Shot
-from openagi_desktop.config import Config
-from openagi_desktop.events import EventBus
-from openagi_desktop.safety import policy as policy_mod
-from openagi_desktop.safety.approval import ApprovalBroker
-from openagi_desktop.safety.control import ControlState
-from openagi_desktop.safety.lease import InputLease
-from openagi_desktop.safety.policy import AppPolicy
-from openagi_desktop.server import Deps, build_app
-from openagi_desktop.targets import ObservationStore
-from openagi_desktop.uia import Element, Snapshot
-from openagi_desktop.windows import WindowInfo
+from deskreins import server as server_mod
+from deskreins import targets as targets_mod
+from deskreins.actionlog import ActionLog
+from deskreins.capture import Monitor, ScreenMap, Shot
+from deskreins.config import Config
+from deskreins.events import EventBus
+from deskreins.safety.approval import ApprovalBroker
+from deskreins.safety.control import ControlState
+from deskreins.safety.lease import InputLease
+from deskreins.safety.policy import AppPolicy
+from deskreins.server import Deps, build_app
+from deskreins.targets import ObservationStore
+from deskreins.uia import Element, Snapshot
+from deskreins.windows import WindowInfo
 
 pytestmark = pytest.mark.anyio
 
@@ -111,7 +110,7 @@ def fake_snapshot(window, max_elements=300, timeout_s=2.0):
 
 @pytest.fixture
 def deps(tmp_path, monkeypatch):
-    monkeypatch.setenv("OPENAGI_NO_OVERLAY", "1")
+    monkeypatch.setenv("DESKREINS_NO_OVERLAY", "1")
     monkeypatch.setenv("APPDATA", str(tmp_path))
     monkeypatch.setattr(targets_mod, "current_rect", lambda hwnd: (0, 0, 800, 600))
     monkeypatch.setattr(targets_mod, "window_at", lambda x, y: NOTEPAD)
@@ -179,7 +178,7 @@ async def test_tools_listed_with_required_why(app):
 
 
 async def test_server_name_and_instructions(app):
-    assert app.name == "openagi-desktop"
+    assert app.name == "deskreins"
     ins = app.instructions
     assert ins.startswith("You have full control")
     assert "browsers and terminals included" in ins and "Nothing is read-only" in ins
@@ -419,7 +418,7 @@ def _stub_run(monkeypatch, tmp_path, hooks_fail=False):
     from mcp.server.fastmcp import FastMCP
     rec = {"stale": 0, "hooks": 0, "stop_hooks": 0, "run": 0, "release_all": 0, "events": []}
     monkeypatch.setenv("APPDATA", str(tmp_path))
-    monkeypatch.setenv("OPENAGI_NO_OVERLAY", "1")
+    monkeypatch.setenv("DESKREINS_NO_OVERLAY", "1")
     monkeypatch.setattr(server_mod, "load_config", lambda: Config())
     monkeypatch.setattr(server_mod.input_mod, "release_stale", lambda: rec.__setitem__("stale", rec["stale"] + 1) or [])
     monkeypatch.setattr(server_mod.input_mod, "release_all", lambda: rec.__setitem__("release_all", 1))
@@ -444,13 +443,13 @@ def _stub_run(monkeypatch, tmp_path, hooks_fail=False):
 
 def test_run_honors_no_hooks(monkeypatch, tmp_path):
     rec = _stub_run(monkeypatch, tmp_path)
-    monkeypatch.setenv("OPENAGI_NO_HOOKS", "1")
+    monkeypatch.setenv("DESKREINS_NO_HOOKS", "1")
     server_mod.run()
     assert rec["stale"] == 1 and rec["run"] == 1 and rec["hooks"] == 0 and rec["release_all"] == 1
 
 
 def test_run_starts_hooks_and_survives_failure(monkeypatch, tmp_path):
-    monkeypatch.delenv("OPENAGI_NO_HOOKS", raising=False)
+    monkeypatch.delenv("DESKREINS_NO_HOOKS", raising=False)
     rec = _stub_run(monkeypatch, tmp_path)
     server_mod.run()
     assert rec["hooks"] == 1 and rec["stop_hooks"] == 1 and rec["run"] == 1
@@ -602,12 +601,12 @@ async def test_stop_control_rechecked_after_approval(app, deps, bus_q):
 
 
 async def test_test_image_env_gated(deps, monkeypatch, capsys):
-    monkeypatch.delenv("OPENAGI_TEST_TOOLS", raising=False)
+    monkeypatch.delenv("DESKREINS_TEST_TOOLS", raising=False)
     app_no = build_app(deps)
     tools_no = {t.name for t in await app_no.list_tools()}
     assert "test_image" not in tools_no
 
-    monkeypatch.setenv("OPENAGI_TEST_TOOLS", "1")
+    monkeypatch.setenv("DESKREINS_TEST_TOOLS", "1")
     app_yes = build_app(deps)
     tools_yes = {t.name for t in await app_yes.list_tools()}
     assert "test_image" in tools_yes
@@ -702,3 +701,13 @@ async def test_launch_waits_for_the_new_window_and_says_so(app, deps):
     deps.wins.launch = lambda arg: (real(arg), setattr(deps.wins, "fg", TERMINAL))[0]
     r = await call(app, "launch", {"app": "notepad", "why": "x"})
     assert "its window is in front" in r, r
+
+
+async def test_tools_carry_standard_mcp_annotations(app):
+    tools = {t.name: t for t in await app.list_tools()}
+    assert set(tools) >= {"observe", "click", "type", "key", "launch", "scroll"}
+    assert tools["observe"].annotations.readOnlyHint is True
+    assert tools["observe"].annotations.destructiveHint is False
+    assert tools["click"].annotations.destructiveHint is True
+    assert tools["scroll"].annotations.readOnlyHint is False
+    assert all(t.title for t in tools.values())

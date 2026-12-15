@@ -1,9 +1,9 @@
 import threading
 import time
 
-from openagi_desktop.events import EventBus
-from openagi_desktop.safety import control as control_mod
-from openagi_desktop.safety.control import ControlState, RunState
+from deskreins.events import EventBus
+from deskreins.safety import control as control_mod
+from deskreins.safety.control import ControlState, RunState
 
 
 class FakeClock:

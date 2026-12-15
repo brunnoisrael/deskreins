@@ -3,9 +3,9 @@ import time
 import pytest
 from PIL import ImageGrab
 
-from openagi_desktop.capture import list_monitors, virtual_rect
-from openagi_desktop.overlay.border import BorderSet
-from openagi_desktop.windows import window_at
+from deskreins.capture import list_monitors, virtual_rect
+from deskreins.overlay.border import BorderSet
+from deskreins.windows import window_at
 
 
 def _to_grab_coords(px: int, py: int) -> tuple[int, int]:

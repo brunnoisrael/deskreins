@@ -1,7 +1,7 @@
 import threading
 
-from openagi_desktop.events import EventBus
-from openagi_desktop.safety.approval import ApprovalBroker
+from deskreins.events import EventBus
+from deskreins.safety.approval import ApprovalBroker
 
 
 def _ask_in_thread(br, prompt, timeout_s=2):

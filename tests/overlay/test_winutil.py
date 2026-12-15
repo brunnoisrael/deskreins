@@ -1,8 +1,13 @@
 import pytest
 from PySide6.QtWidgets import QWidget
 
-from openagi_desktop.overlay.winutil import geometry_physical, make_overlay_window, set_clickable, set_physical_geometry
-from openagi_desktop.windows import window_at
+from deskreins.overlay.winutil import (
+    geometry_physical,
+    make_overlay_window,
+    set_clickable,
+    set_physical_geometry,
+)
+from deskreins.windows import window_at
 
 
 @pytest.mark.gui

@@ -1,11 +1,12 @@
+import dataclasses
 import os
 import subprocess
 import time
 
 import pytest
 
-from openagi_desktop.dpi import enable_dpi_awareness
-from openagi_desktop.windows import (
+from deskreins.dpi import enable_dpi_awareness
+from deskreins.windows import (
     WindowInfo,
     focus,
     foreground,
@@ -21,7 +22,7 @@ enable_dpi_awareness()
 
 def test_windowinfo_frozen():
     w = WindowInfo(1, "t", "a.exe", 2, (0, 0, 1, 1), False, 0)
-    with pytest.raises(Exception):
+    with pytest.raises(dataclasses.FrozenInstanceError):
         w.title = "x"
 
 
@@ -67,8 +68,8 @@ def test_list_windows_enables_dpi_awareness_itself():
     import subprocess
     import sys
     code = (
-        "from openagi_desktop.windows import list_windows\n"
-        "from openagi_desktop.dpi import is_per_monitor_v2\n"
+        "from deskreins.windows import list_windows\n"
+        "from deskreins.dpi import is_per_monitor_v2\n"
         "assert not is_per_monitor_v2()\n"
         "list_windows()\n"
         "assert is_per_monitor_v2()\n"

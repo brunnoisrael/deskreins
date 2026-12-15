@@ -1,10 +1,10 @@
 import pytest
 
-from openagi_desktop import targets as targets_mod
-from openagi_desktop.capture import ScreenMap
-from openagi_desktop.targets import Observation, ObservationStore, TargetError, resolve
-from openagi_desktop.uia import Element
-from openagi_desktop.windows import WindowInfo
+from deskreins import targets as targets_mod
+from deskreins.capture import ScreenMap
+from deskreins.targets import Observation, ObservationStore, TargetError, resolve
+from deskreins.uia import Element
+from deskreins.windows import WindowInfo
 
 
 def _setup(monkeypatch, rect=(0, 0, 800, 600), at=None):

@@ -1,7 +1,7 @@
 import threading
 import time
 
-from openagi_desktop.safety.lease import InputLease
+from deskreins.safety.lease import InputLease
 
 NAME = "Local\\oad-test"
 

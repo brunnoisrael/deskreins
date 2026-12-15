@@ -1,7 +1,7 @@
 """All tests monkeypatch `_send`; nothing here injects real input."""
-import openagi_desktop.input as input_mod
-from openagi_desktop.input import release_all, unicode_events
-from openagi_desktop.keys import VK_SHIFT
+import deskreins.input as input_mod
+from deskreins.input import release_all, unicode_events
+from deskreins.keys import VK_SHIFT
 
 VR = (-1920, 0, 2560, 1440)
 

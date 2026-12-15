@@ -1,6 +1,6 @@
 import json
 
-from openagi_desktop.actionlog import ActionLog
+from deskreins.actionlog import ActionLog
 
 
 def test_log_redacts(tmp_path):

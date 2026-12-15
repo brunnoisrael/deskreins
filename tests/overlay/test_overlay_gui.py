@@ -1,18 +1,18 @@
 import ctypes
-from ctypes import wintypes
 import subprocess
 import sys
 import time
+from ctypes import wintypes
 
 import pytest
 from PIL import ImageGrab
 
-from openagi_desktop.capture import list_monitors, virtual_rect
-from openagi_desktop.config import Config
-from openagi_desktop.overlay.bubble import Bubble
-from openagi_desktop.overlay.ghost import Ghost
-from openagi_desktop.overlay.state import OverlayModel
-from openagi_desktop.overlay.winutil import set_physical_geometry
+from deskreins.capture import list_monitors, virtual_rect
+from deskreins.config import Config
+from deskreins.overlay.bubble import Bubble
+from deskreins.overlay.ghost import Ghost
+from deskreins.overlay.state import OverlayModel
+from deskreins.overlay.winutil import set_physical_geometry
 
 
 def _has_visible_window_for_pid(pid: int) -> bool:

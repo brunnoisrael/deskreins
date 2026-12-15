@@ -1,7 +1,7 @@
-from openagi_desktop.config import Config
-from openagi_desktop.safety import policy as policy_mod
-from openagi_desktop.safety.policy import AppPolicy, Tier
-from openagi_desktop.windows import WindowInfo
+from deskreins.config import Config
+from deskreins.safety import policy as policy_mod
+from deskreins.safety.policy import AppPolicy, Tier
+from deskreins.windows import WindowInfo
 
 
 def W(exe, elevated=False, hwnd=0):
