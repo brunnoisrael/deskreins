@@ -213,3 +213,15 @@ def test_gemini_files_we_created_are_removed(tmp_path):
     uninstall_gemini(tmp_path, "project")
     assert not (tmp_path / "GEMINI.md").exists()
     assert not (tmp_path / ".gemini" / "settings.json").exists()
+
+
+def test_log_command_tail_and_verify(tmp_path, monkeypatch, capsys):
+    from deskreins.actionlog import ActionLog
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    assert main(["log"]) == 0 and "no action log yet" in capsys.readouterr().out
+    log = ActionLog(tmp_path / "deskreins" / "actions.jsonl")
+    log.write("click", "open the menu", {"target": 3}, "ok: clicked\nafter: changed (x)", False)
+    assert main(["log", "--tail", "5"]) == 0
+    out = capsys.readouterr().out
+    assert "click" in out and "changed" in out and "open the menu" in out
+    assert main(["log", "--verify"]) == 0 and "ok: 1 chained entries" in capsys.readouterr().out

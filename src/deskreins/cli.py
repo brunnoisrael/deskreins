@@ -4,6 +4,7 @@
     deskreins install --client X   wire it into an agent harness (opencode, claude-code, codex, gemini)
     deskreins config               print a standard mcpServers entry for any other MCP client
     deskreins uninstall --client X
+    deskreins log [--tail N] [--verify]   read or verify the local action log
 """
 from __future__ import annotations
 
@@ -44,6 +45,12 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--purge", action="store_true",
                            help="also delete the deskreins settings folder")
 
+    p = sub.add_parser("log", help="show the last actions from the local log, or verify its "
+                                   "hash chain")
+    p.add_argument("--tail", type=int, default=20, help="how many entries to show (default 20)")
+    p.add_argument("--verify", action="store_true",
+                   help="check that no entry was edited, removed or reordered")
+
     sub.add_parser("config", help="print the mcpServers JSON entry for any MCP client "
                                   "(Cursor, VS Code, Claude Desktop, Windsurf, Gemini CLI...)")
     return parser
@@ -56,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
 
         run()
         return 0
+
+    if args.command == "log":
+        return _log_command(args)
 
     from .install import INSTALLERS, InstallError, server_command
 
@@ -82,6 +92,39 @@ def main(argv: list[str] | None = None) -> int:
         if cdir.exists():
             shutil.rmtree(cdir)
             print(f"purged {cdir}")
+    return 0
+
+
+def _log_command(args) -> int:
+    import time
+
+    from .actionlog import verify
+    from .config import config_dir
+
+    path = config_dir() / "actions.jsonl"
+    if not path.exists():
+        print(f"no action log yet ({path})")
+        return 0
+    if args.verify:
+        v = verify(path)
+        if v.ok:
+            print(f"ok: {v.entries} chained entries verified"
+                  + (f" ({v.legacy} older entries predate the chain)" if v.legacy else ""))
+            return 0
+        print(f"BROKEN at line {v.broken_at}: {v.reason} ({v.entries} entries verified before it)")
+        return 2
+    rows = []
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    for e in rows[-max(1, args.tail):]:
+        when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e.get("ts", 0)))
+        first = str(e.get("result", "")).splitlines()[0][:70] if e.get("result") else ""
+        print(f"{when}  {e.get('session', '-'):12}  {e.get('tool', '?'):12}  "
+              f"{e.get('effect', '-'):13}  {str(e.get('why', ''))[:50]}  -> {first}")
     return 0
 
 

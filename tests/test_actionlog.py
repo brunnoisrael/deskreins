@@ -46,3 +46,29 @@ def test_sensitive_redacts_all_but_whitelist_and_result(tmp_path):
     assert "hunter2" not in raw
     e = json.loads(raw)
     assert e["args"]["target"] == "[3]" and e["args"]["x"] == 4 and e["why"] == "fill pw"
+
+
+def test_chain_verifies_and_detects_tampering(tmp_path):
+    from deskreins.actionlog import verify
+    p = tmp_path / "a.jsonl"
+    p.write_text('{"ts": 1, "tool": "old"}\n', encoding="utf-8")  # written before the chain
+    log = ActionLog(p)
+    log.write("click", "open", {"target": 3}, "ok: clicked\nafter: changed (settled in 0.2 s)", False)
+    log.write("type", "fill", {"text": "secret"}, "ok: typed\nafter: no_change: NO visible", True)
+    ActionLog(p).write("key", "save", {"keys": "ctrl+s"}, "stale_target: observe", False)  # new run
+    v = verify(p)
+    assert v.ok and v.entries == 3 and v.legacy == 1
+    rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
+    assert [r.get("effect") for r in rows[1:]] == ["changed", "no_change", "stale_target"]
+    assert rows[1]["session"] == rows[2]["session"] != rows[3]["session"]
+    assert rows[3]["prev"] == rows[2]["hash"]  # a new server run continues the chain
+
+    lines = p.read_text(encoding="utf-8").splitlines()
+    lines[2] = lines[2].replace('"fill"', '"edited"')
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    v = verify(p)
+    assert not v.ok and v.broken_at == 3 and "hash" in v.reason
+    del lines[2]
+    lines[1] = json.dumps(rows[1], ensure_ascii=False)
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert verify(p).broken_at == 3  # a removed entry breaks the link
