@@ -1,7 +1,7 @@
 """Command line entry point.
 
     deskreins                      run the MCP server over stdio (what MCP clients launch)
-    deskreins install --client X   wire it into an agent harness (opencode, claude-code, codex)
+    deskreins install --client X   wire it into an agent harness (opencode, claude-code, codex, gemini)
     deskreins config               print a standard mcpServers entry for any other MCP client
     deskreins uninstall --client X
 """
@@ -14,7 +14,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-CLIENTS = ("opencode", "claude-code", "codex")
+CLIENTS = ("opencode", "claude-code", "codex", "gemini")
 
 
 def _version() -> str:

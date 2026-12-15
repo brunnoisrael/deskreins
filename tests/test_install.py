@@ -5,10 +5,12 @@ from deskreins.cli import main
 from deskreins.install import (
     install_claude_code,
     install_codex,
+    install_gemini,
     install_opencode,
     json5_load,
     uninstall_claude_code,
     uninstall_codex,
+    uninstall_gemini,
     uninstall_opencode,
 )
 
@@ -184,3 +186,30 @@ def test_opencode_always_on_instructions(tmp_path):
     cfg = json5_load((tmp_path / "opencode.jsonc").read_text())
     assert "instructions" not in cfg
     assert not (tmp_path / ".opencode/deskreins.md").exists()
+
+
+def test_gemini_settings_and_context_block(tmp_path):
+    settings = tmp_path / ".gemini" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{"theme": "Dracula", "mcpServers": {"other": {"command": "x"}}}')
+    (tmp_path / "GEMINI.md").write_text("# Team notes\n", encoding="utf-8")
+    install_gemini(tmp_path, "project")
+    install_gemini(tmp_path, "project")  # idempotent
+    cfg = json.loads(settings.read_text(encoding="utf-8"))
+    entry = cfg["mcpServers"]["deskreins"]
+    assert entry["args"][-1] == "deskreins" and "trust" not in entry and entry["timeout"] >= 60000
+    assert cfg["mcpServers"]["other"] == {"command": "x"} and cfg["theme"] == "Dracula"
+    ctx = (tmp_path / "GEMINI.md").read_text(encoding="utf-8")
+    assert ctx.startswith("# Team notes") and ctx.count("deskreins:begin") == 1
+    assert "## How to work" in ctx and "desktop-control` skill" not in ctx
+    uninstall_gemini(tmp_path, "project")
+    assert (tmp_path / "GEMINI.md").read_text(encoding="utf-8") == "# Team notes\n"
+    assert json.loads(settings.read_text()) == {"theme": "Dracula",
+                                                "mcpServers": {"other": {"command": "x"}}}
+
+
+def test_gemini_files_we_created_are_removed(tmp_path):
+    install_gemini(tmp_path, "project")
+    uninstall_gemini(tmp_path, "project")
+    assert not (tmp_path / "GEMINI.md").exists()
+    assert not (tmp_path / ".gemini" / "settings.json").exists()
