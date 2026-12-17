@@ -183,3 +183,25 @@ async def test_small_model_slips_seen_in_the_probe_are_repaired(app, deps):
          "to": {"type": "string", "value": "Password"}}]})
     assert r.startswith("ok: batch done"), r
     assert "step 1: read `from` as `start`" in r
+
+
+async def test_drag_destination_as_target_and_path_wrapped_names(app, deps):
+    """Seen in the second probe run: drag steps with source/target and {"path", "type"}."""
+    await call(app, "observe", {})
+    r = await call(app, "batch", {"why": "x", "steps": [
+        {"tool": "drag", "source": {"path": "Save", "type": "button"},
+         "target": {"name": "Password"}}]})
+    assert r.startswith("ok: batch done"), r
+    assert "read `source` as `start`" in r and "read `target` as `end`" in r
+    r = await call(app, "drag", {"from": {"x": 5, "y": 5}, "target": 2, "why": "x"})
+    assert r.startswith("ok: dragged"), r
+
+
+async def test_split_chords_are_joined(app, deps):
+    """Seen in the probe: batch key steps as {"key", "modifiers"} or {"down", "up"}."""
+    await call(app, "observe", {})
+    r = await call(app, "batch", {"why": "x", "steps": [
+        {"tool": "key", "key": "l", "modifiers": ["ctrl"]},
+        {"tool": "key", "down": "enter", "up": "enter"}]})
+    assert r.startswith("ok: batch done, 2/2"), r
+    assert "pressed ctrl+l" in r and "pressed enter" in r

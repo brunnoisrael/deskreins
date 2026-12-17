@@ -15,8 +15,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Improved
 - From the probe's misses: `scroll` takes `amount` as optional (default 3); a target wrapped as
-  `{"type": "string", "value": ...}` or `{"id": ...}` is unwrapped; the `screenshot`, `drag` and
-  `scroll` descriptions open with what the tool does.
+  `{"type": "string", "value": ...}`, `{"id": ...}` or `{"path": ...}` is unwrapped; `drag` reads
+  `target` as its destination; key chords split as `{"key", "modifiers"}` or `{"down", "up"}`
+  are joined; the `screenshot`, `drag` and `scroll` descriptions open with what the tool does.
+  The probe now also validates every `batch` step. Final run, qwen2.5 7B, 66 calls: right tool
+  94%, valid arguments 67% as sent and 97% after repair.
 
 ### Improved (API actions behind the GUI)
 - A plain left click on a button-like element (UIA Invoke or Toggle pattern) now runs through

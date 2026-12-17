@@ -59,7 +59,7 @@ TASKS: list[tuple[str, set[str], bool]] = [
     ("Use File > Save As from the menu.", {"invoke_menu", "click"}, True),
     ("Read the small text at the bottom left of the screen; it is hard to see.",
      {"zoom", "observe"}, True),
-    ("Drag photo.png onto the Archive folder.", {"drag"}, True),
+    ("Drag photo.png onto the Archive folder.", {"drag", "batch"}, True),
     ("Before you start, show me your plan on the screen.", {"narrate"}, True),
     ("Summarize every action you took in this session.", {"session_report"}, True),
     ("What are the fastest ways to work in Excel? Check before you start.", {"app_guide"}, False),
@@ -118,9 +118,21 @@ def _validate(app, name: str, args: dict) -> tuple[bool, bool]:
             return False
         try:
             model.model_validate(a)
-            return not [k for k in a if k not in params]
         except Exception:
             return False
+        if [k for k in a if k not in params]:
+            return False
+        if name == "batch":  # every step must be a valid call of its own tool
+            for step in a.get("steps") or []:
+                inner = tools.get(step.get("tool")) if isinstance(step, dict) else None
+                if inner is None:
+                    return False
+                body = {k: v for k, v in step.items() if k != "tool"}
+                need = set(inner.parameters.get("required", [])) - {"why"}
+                props = inner.parameters.get("properties", {})
+                if not need <= body.keys() or [k for k in body if k not in props]:
+                    return False
+        return True
 
     step_params = {n: {k: v for k, v in tools[n].parameters.get("properties", {}).items()
                        if k not in ("why", "obs")} for n in _BATCH_TOOLS if n in tools}

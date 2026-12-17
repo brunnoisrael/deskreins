@@ -116,7 +116,7 @@ SYNONYMS: dict[str, tuple[str, ...]] = {
     "direction": ("dir",),
     "amount": ("clicks", "notches", "lines", "times", "count", "steps_count"),
     "start": ("from", "source", "src", "from_target", "start_target"),
-    "end": ("to", "destination", "dest", "to_target", "end_target"),
+    "end": ("to", "destination", "dest", "to_target", "end_target", "target", "drop_target"),
     "seconds": ("duration", "time", "secs", "delay", "sec"),
     "timeout": ("timeout_s", "timeout_seconds", "max_wait", "seconds"),
     "path": ("menu", "menu_path", "item", "items", "menu_item"),
@@ -181,7 +181,7 @@ def _as_point(value: Any) -> Any:
     value = _maybe_json(value, ("{", "["))
     # {"type": "string", "value": "Save"} or {"id": 12}: a wrapped target from a schema echo.
     if isinstance(value, dict) and "x" not in value:
-        for key in ("value", "id", "name", "element"):
+        for key in ("value", "id", "name", "element", "path", "label", "text"):
             if key in value and len(value) <= 2:
                 return value[key]
     if (isinstance(value, (list, tuple)) and len(value) == 2
@@ -214,6 +214,17 @@ def normalize_args(tool: str, args: dict, params: dict[str, dict],
                 args[canon] = args.pop(syn)
                 notes.append(f"read `{syn}` as `{canon}`")
                 break
+    # A chord split into parts: {"key": "l", "modifiers": ["ctrl"]} or {"down": "l", "up": "l"}.
+    if "keys" in params and "keys" not in args and "down" in args:
+        args["keys"] = args.pop("down")
+        args.pop("up", None)
+        notes.append("read `down` as `keys`")
+    if "keys" in params and "modifiers" in args and "modifiers" not in params:
+        mods = args.pop("modifiers")
+        mods = [mods] if isinstance(mods, str) else [str(m) for m in mods or []]
+        if args.get("keys"):
+            args["keys"] = "+".join([*mods, str(args["keys"])])
+            notes.append("joined `modifiers` into `keys`")
     # A point given as top-level x/y.
     if ("target" in params and "target" not in args and "x" in args and "y" in args
             and "x" not in params):
