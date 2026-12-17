@@ -248,6 +248,7 @@ denied_apps = ["keepass.exe"]     # nunca tocados
 confirm_password_typing = true
 confirm_consequential = false     # true: pergunta antes de clicar em Enviar, Pagar, Excluir, Publicar...
 semantic_after = true             # depois de cada ação, compara também os elementos de UI da janela
+uia_click = true                  # clique em botões/caixas via UI Automation, mouse como reserva
 coordinate_guard = true           # recusa clique por coordenada se a tela ali mudou
 language = "auto"                 # texto do overlay: auto (idioma do Windows), en, pt
 bubble_corner = "bottom-right"

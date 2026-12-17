@@ -180,6 +180,12 @@ _BATCH_TOOLS = ("click", "type", "key", "scroll", "drag", "set_value", "invoke_m
 _TARGET_ARGS = ("target", "start", "end")
 # Opt-in consequence gate (confirm_consequential): left clicks on elements named like a final,
 # hard-to-undo step. English, Portuguese and Spanish verbs; whole words, case-insensitive.
+# Left clicks on elements with these UIA patterns run through the pattern (Invoke, Toggle)
+# instead of the mouse: no pointer travel, no focus or z-order surprises, and a definite
+# result. API actions behind GUI tools gave +6 to +8 points and up to 58% fewer steps in UFO2.
+_UIA_CLICK_PATTERNS = frozenset({"invoke", "toggle"})
+_UIA_CLICK_SKIP_ROLES = frozenset({"Edit", "Document", "ComboBox", "Pane", "Window", "Custom"})
+_UIA_CLICK_MIN_RATE = 0.4  # learned success rate below which this app/role goes back to the mouse
 _CONSEQUENTIAL_RE = re.compile(
     r"\b(send|submit|pay|buy|purchase|place order|checkout|check out|order now|delete|"
     r"remove|transfer|publish|post|tweet|confirm|sign|agree|accept|install|uninstall|"
@@ -1105,14 +1111,38 @@ class _Server:
                         "to click in the foreground")
                 self._route = self._do("click", res.point, win, bg_act, recheck=recheck, route="background")
                 return f"ok: {button} click x{count} on {self._desc(res)}"
-            self._do("click", res.point, win,
-                     lambda: self.d.inputs.click(res.point[0], res.point[1], button, count),
-                     recheck=recheck)
-            self._route = "foreground"
+            use_uia = self._uia_click_ok(res, win, button, count)
+
+            def act() -> str:
+                if use_uia:
+                    # A checkbox can expose Invoke too; Toggle is what its click means.
+                    pats = res.element.patterns & _UIA_CLICK_PATTERNS
+                    if "toggle" in pats:
+                        pats = frozenset({"toggle"})
+                    route = self.d.background_act(res.point, res.element.name, pats)
+                    if route:
+                        return route
+                self.d.inputs.click(res.point[0], res.point[1], button, count)
+                return "foreground"
+            self._route = self._do("click", res.point, win, act, recheck=recheck,
+                                   route="uia" if use_uia else "gui")
             return f"ok: {button} click x{count} on {self._desc(res)}"
         return self._act("click", why,
                          {"target": target, "button": button, "clicks": count, "background": background},
                          go, expect=expect)
+
+    def _uia_click_ok(self, res: Resolved, win: WindowInfo | None, button: str,
+                      count: int) -> bool:
+        """Should this click go through the element's UIA pattern? Only a plain left click on
+        a button-like element, and only while that route keeps working in this app."""
+        e = res.element
+        if (not self.d.cfg.uia_click or button != "left" or count != 1 or e is None
+                or not e.enabled or e.role in _UIA_CLICK_SKIP_ROLES
+                or not (e.patterns & _UIA_CLICK_PATTERNS)):
+            return False
+        exe = win.exe if win is not None else ""
+        rate, seen = self._bandit.stats(exe, e.role, "click", "uia")
+        return seen < 3 or rate >= _UIA_CLICK_MIN_RATE
 
     def type_(self, text: str, why: str, target: Any = None, obs: int | None = None,
               expect: Any = None) -> str:

@@ -133,3 +133,39 @@ async def test_note_after_several_unverified_actions(app, deps):
     await call(app, "observe", {})
     for i in range(1, 4):
         assert "actions since" not in await call(app, "key", {"keys": f"f{i}", "why": "x"})
+
+
+async def test_left_click_on_a_button_goes_through_uia_with_mouse_fallback(app, deps):
+    calls = []
+    deps.background_act = lambda pt, name, pats: (calls.append((name, pats)), "uia:invoke")[1]
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": 2, "why": "save"})
+    assert r.startswith("ok:") and "uia:invoke" in r, r
+    assert calls == [("Save", frozenset({"invoke"}))] and deps.inputs.calls == []
+    # UIA could not do it: the mouse clicks instead, in the same action.
+    deps.background_act = lambda pt, name, pats: None
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": 2, "why": "save"})
+    assert r.startswith("ok:") and [c[0] for c in deps.inputs.calls] == ["click"]
+    # Right clicks, double clicks and coordinates always use the mouse.
+    deps.background_act = lambda pt, name, pats: calls.append("unexpected") or "uia:invoke"
+    for args in ({"target": 2, "button": "right"}, {"target": 2, "count": 2},
+                 {"target": {"x": 5, "y": 5}}):
+        await call(app, "observe", {})
+        await call(app, "click", {**args, "why": "x"})
+    assert "unexpected" not in calls
+
+
+async def test_uia_click_backs_off_where_it_keeps_failing(app, deps):
+    srv = app._deskreins
+    for _ in range(4):
+        srv._bandit.update("notepad.exe", "Button", "click", "uia", False)
+    deps.background_act = lambda pt, name, pats: "uia:invoke"
+    await call(app, "observe", {})
+    await call(app, "click", {"target": 2, "why": "save"})
+    assert [c[0] for c in deps.inputs.calls] == ["click"]  # learned: the mouse works here
+    deps.cfg.uia_click = False
+    srv._bandit = type(srv._bandit)()  # fresh history, but the setting is off
+    await call(app, "observe", {})
+    await call(app, "click", {"target": 2, "why": "save"})
+    assert [c[0] for c in deps.inputs.calls] == ["click", "click"]

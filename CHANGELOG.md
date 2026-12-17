@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Improved (API actions behind the GUI)
+- A plain left click on a button-like element (UIA Invoke or Toggle pattern) now runs through
+  UI Automation instead of the mouse, with the mouse as fallback in the same action when UIA
+  cannot do it. No pointer travel and no focus surprises; `after:` shows `via uia:invoke` or
+  `via uia:toggle`. The execution bandit sends an app and role back to the mouse after repeated
+  UIA misses. Right, middle, double clicks, coordinates, text fields and combo boxes keep using
+  the mouse. Turn it off with `uia_click = false`. Validated live in Calculator, a web link in
+  Edge and a Qt window (new GUI test).
+
 ### Added (verification, knowledge over MCP, distribution)
 - A `note:` every 4 actions in a row with no `observe` and no met `expect`: observe and check
   before reporting the task done (false "done" is the most common computer-use failure).

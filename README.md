@@ -250,6 +250,7 @@ confirm_password_typing = true
 confirm_consequential = false     # true: ask before clicking Send, Pay, Delete, Publish...
 semantic_after = true             # after each action, also diff the front window's UI elements
 coordinate_guard = true           # refuse a coordinate click if the screen there changed
+uia_click = true                  # left-click buttons/checkboxes via UI Automation, mouse as fallback
 language = "auto"                 # overlay text: auto (Windows display language), en, pt
 bubble_corner = "bottom-right"
 max_image_edge = 1568             # longest screenshot side sent to the model

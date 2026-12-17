@@ -70,6 +70,17 @@ class ExecutionBandit:
                     best_arm = arm
             return best_arm
 
+    def stats(self, exe: str, role: str, verb: str, arm: str) -> tuple[float, int]:
+        """(posterior mean success rate, outcomes seen for this exact context)."""
+        a, b = self._get_params(exe, role, verb, arm)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT alpha, beta FROM arm_stats WHERE exe=? AND role=? AND verb=? AND arm=?",
+                (exe.lower(), role, verb, arm),
+            ).fetchone()
+        seen = int(round(row[0] + row[1] - 2.0)) if row else 0
+        return a / (a + b), seen
+
     def update(self, exe: str, role: str, verb: str, arm: str, success: bool) -> None:
         """Record a Bernoulli outcome (1 for verified success, 0 for no_change/failure)."""
         da = 1.0 if success else 0.0
