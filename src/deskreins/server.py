@@ -34,6 +34,7 @@ from pydantic import ValidationError
 
 from . import capture as capture_mod
 from . import contract
+from . import guides as guides_mod
 from . import input as input_mod
 from . import windows as windows_mod
 from .actionlog import ActionLog
@@ -85,7 +86,9 @@ INSTRUCTIONS = INSTRUCTIONS_HEAD + "\n\n" + (
     "Windows key. Nothing is read-only and no app needs permission. "
     "Do not stop after one step and do not claim success you have not seen on screen. "
     "To open a web page, call launch(\"https://...\") directly instead of typing into the "
-    "browser address bar. "
+    "browser address bar; launch also opens ms-settings: pages and folders. "
+    "Before working in an app, app_guide(app) gives its fast paths, shortcuts and pitfalls "
+    "(observe names the guide when the app in front has one). "
     "Use wait_for (a window or text to appear or go away) instead of fixed waits, set_value to "
     "fill a form field, invoke_menu for a menu item, and batch for a short sequence you can "
     "predict without looking. "
@@ -105,6 +108,20 @@ INSTRUCTIONS = INSTRUCTIONS_HEAD + "\n\n" + (
     "Ask the user before a final step they did not explicitly request that pays, sends a "
     "message, deletes permanently or accepts terms; every other step needs no approval."
 )
+
+
+def _instructions(tools: frozenset[str] | set[str]) -> str:
+    """The server instructions, without advice about tools this profile does not offer."""
+    text = INSTRUCTIONS
+    if "invoke_menu" not in tools:
+        text = text.replace("invoke_menu for a menu item, ", "")
+    if "app_guide" not in tools:
+        text = text.replace("Before working in an app, app_guide(app) gives its fast paths, "
+                            "shortcuts and pitfalls (observe names the guide when the app in "
+                            "front has one). ", "")
+    return text
+
+
 # MCP tool annotations: title and kind ("read": no effect on the PC; "move": changes only
 # focus/scroll position; "write": clicks, keys, text, drags and launches can change anything).
 TOOL_META = {
@@ -125,7 +142,12 @@ TOOL_META = {
     "set_value": ("Set a field's value", "write"),
     "invoke_menu": ("Invoke a menu item by path", "write"),
     "batch": ("Run several actions", "write"),
+    "app_guide": ("Get an app's shortcuts and fast paths", "read"),
 }
+# The `core` tool profile (DESKREINS_TOOLS=core / tools = "core"): fewer tools for small models,
+# which pick the wrong tool more often as the list grows. Batch still runs every action tool.
+CORE_TOOLS = ("observe", "click", "type", "key", "scroll", "launch", "focus_window", "wait_for",
+              "set_value", "batch", "app_guide")
 # Terminals and AI chat apps: when one is in front, it is the agent's own host window.
 _AGENT_HOST_EXES = frozenset({"windowsterminal.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
                               "conhost.exe", "opencode.exe", "claude.exe", "codex.exe"})
@@ -236,13 +258,37 @@ def _hwnd(w: WindowInfo | None) -> int | None:
     return w.hwnd if w is not None else None
 
 
+# shell: known folders launch may open: a fixed list of data folders. Other shell: verbs can run
+# things, and autorun folders (startup, start menu, sendto) are left out on purpose.
+_KNOWN_FOLDERS = frozenset({
+    "downloads", "desktop", "personal", "my pictures", "my music", "my video", "recent",
+    "favorites", "profile", "public", "recyclebinfolder", "mycomputerfolder", "onedrive",
+})
+
+
+def _is_folder(path: str) -> bool:
+    if not re.match(r"^[a-z]:\\", path, flags=re.IGNORECASE):  # local drive paths only, no UNC
+        return False
+    try:
+        return os.path.isdir(path)
+    except (OSError, ValueError):
+        return False
+
+
 def _launch_parts(app: str) -> tuple[str, str] | None:
     """Return (policy_exe, launch_arg) for a bare app name, an http(s) URL (opened in the
-    default browser) or shell:AppsFolder\\<id>. Paths, UNC shares, drive letters, other URL
-    schemes and shell: verbs are refused (None): they could run arbitrary files."""
+    default browser), an ms-settings: page, a known shell: folder, an existing local folder
+    (opened in File Explorer) or shell:AppsFolder\\<id>. File paths, UNC shares, other URL
+    schemes and other shell: verbs are refused (None): they could run arbitrary files."""
     a = (app or "").strip()
     if re.fullmatch(r"https?://[^\s\"<>]+", a, flags=re.IGNORECASE):
         return "browser", a
+    if re.fullmatch(r"ms-settings:[a-z0-9-]*", a, flags=re.IGNORECASE):
+        return "systemsettings.exe", a
+    if a.lower().removeprefix("shell:") in _KNOWN_FOLDERS and a.lower().startswith("shell:"):
+        return "explorer.exe", a
+    if _is_folder(a):  # a folder opens in File Explorer; files are still refused
+        return "explorer.exe", a
     m = _APPSFOLDER_RE.fullmatch(a)
     if m:
         return m.group(1).lower(), a
@@ -506,6 +552,10 @@ class _Server:
                              + (" elevated" if w.elevated else ""))
         except Exception as e:
             lines.append(f"(window list failed: {e})")
+        guide = guides_mod.for_exe(win.exe) if win is not None else None
+        if guide is not None and "app_guide" in self._tool_names:
+            lines.append(f'guide: app_guide("{guide.name}") has fast paths, shortcuts and '
+                         f"pitfalls for {guide.title}")
         if win is not None and win.exe.lower() in _AGENT_HOST_EXES:
             lines.append(f"note: the front window is {win.exe}, the terminal/chat that runs an AI "
                          "agent, not the app to operate. focus_window the app you need, then "
@@ -520,8 +570,9 @@ class _Server:
             lines.append(f"(image unchanged since obs={prev_obs.gen})")
         vision = self._vision(image)
         if not vision:
-            lines.append("(vision off: no image is sent. Act on [ids] or element names; "
-                         "zoom(region) reads the text inside a region)")
+            lines.append("(vision off: no image is sent. Act on [ids] or element names"
+                         + ("; zoom(region) reads the text inside a region)"
+                            if "zoom" in self._tool_names else ")"))
         text = "\n".join(lines) + self._maybe_save(img, "observe", gen)
         self.d.bus.publish("observation", obs=gen, window=win.exe if win else None,
                            elements=len(visible))
@@ -601,6 +652,9 @@ class _Server:
             self.d.bus.publish("waiting", why=str(plan)[:2000])
             return "ok: shown in overlay (waiting for user)"
         return "ok: shown to the user"
+
+    def app_guide(self, app: str | None = None, topic: str | None = None) -> str:
+        return "ok: " + guides_mod.render(app, topic)
 
     def session_report(self, session: str | None = None) -> str:
         return actionlog_session_report(self.d.log.path, session=session or self.d.log.session)
@@ -1196,8 +1250,9 @@ class _Server:
             self._check_obs(obs)
             parts = _launch_parts(app)
             if parts is None:
-                raise _Refused('bad_args: launch takes an app name ("msedge", "notepad", "calc") '
-                               'or an http(s) URL; file paths are not accepted')
+                raise _Refused('bad_args: launch takes an app name ("msedge", "notepad", "calc"), '
+                               'an http(s) URL, an ms-settings: page, a folder path or a shell: '
+                               'known folder ("shell:Downloads"); file paths are not accepted')
             exe, launch_arg = parts
             synthetic = WindowInfo(0, app, exe, 0, (0, 0, 0, 0), False, 0)
             self._authorize("launch", synthetic)
@@ -1614,6 +1669,13 @@ class _Server:
             whose expectation fails stops it. Observe after it."""
             return await s._run(s.batch, steps, why, obs)
 
+        @tool(name="app_guide")
+        async def app_guide(app: str | None = None, topic: str | None = None) -> str:
+            """Get an app's fast paths, keyboard shortcuts and pitfalls before working in it
+            (excel, word, powerpoint, browser, explorer, settings, notepad, paint, windows).
+            No argument: the list of guides. `observe` says when the app in front has one."""
+            return await s._run(s._safe_read, s.app_guide, app, topic)
+
         @tool(name="narrate")
         async def narrate(plan: str, waiting: bool = False) -> str:
             """Show your short plan to the user on the screen overlay. Pass waiting=True when
@@ -1658,7 +1720,17 @@ class _Server:
                     _text("ok: test_image"),
                 ]
 
+        if self._tool_profile() == "core":
+            for name in list(mcp._tool_manager._tools):
+                if name not in CORE_TOOLS and name != "test_image":
+                    mcp.remove_tool(name)
+        self._tool_names = frozenset(mcp._tool_manager._tools)
+        mcp._mcp_server.instructions = _instructions(self._tool_names)
         self._install_contract()
+
+    def _tool_profile(self) -> str:
+        env = os.environ.get("DESKREINS_TOOLS", "").strip().lower()
+        return env or str(self.d.cfg.tools).lower()
 
     def _install_contract(self) -> None:
         """Portable schemas, tolerant arguments and teaching errors (see contract.py)."""

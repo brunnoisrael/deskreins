@@ -33,6 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
     vision_help = ("on (default): results include screenshots; off: text only, for models "
                    "that cannot read images")
     parser.add_argument("--vision", choices=("on", "off"), default=None, help=vision_help)
+    tools_help = ("all (default): every tool; core: 11 tools, for small models that pick the "
+                  "wrong tool when there are many")
+    parser.add_argument("--tools", choices=("all", "core"), default=None, help=tools_help)
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("serve", help="run the MCP server over stdio (the default)")
 
@@ -47,6 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
         if name == "install":
             p.add_argument("--vision", choices=("on", "off"), default=None, dest="install_vision",
                            help=vision_help + " (written into the client config)")
+            p.add_argument("--tools", choices=("all", "core"), default=None, dest="install_tools",
+                           help=tools_help + " (written into the client config)")
         if name == "uninstall":
             p.add_argument("--purge", action="store_true",
                            help="also delete the deskreins settings folder")
@@ -68,10 +73,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command in (None, "serve"):
-        if args.vision:
-            import os
+        import os
 
+        if args.vision:
             os.environ["DESKREINS_VISION"] = args.vision
+        if args.tools:
+            os.environ["DESKREINS_TOOLS"] = args.tools
         from .server import run
 
         run()
@@ -84,8 +91,9 @@ def main(argv: list[str] | None = None) -> int:
     from .install import common as install_common
 
     vision = getattr(args, "install_vision", None) or args.vision
-    if vision:
-        install_common.SERVER_ARGS[:] = ["--vision", vision]
+    tools = getattr(args, "install_tools", None) or args.tools
+    install_common.SERVER_ARGS[:] = ((["--vision", vision] if vision else [])
+                                     + (["--tools", tools] if tools else []))
 
     if args.command == "config":
         cmd = server_command()

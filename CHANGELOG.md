@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (app knowledge and small models)
+- `app_guide(app, topic?)`: per-app fast paths, keyboard shortcuts and pitfalls for Windows,
+  Settings, File Explorer, browsers, Notepad, Excel, Word, PowerPoint and Paint, served as a
+  tool so every MCP client gets them. `observe` adds a `guide:` line when the app in front has
+  one; the installed subagent prompt and the server instructions point at it.
+- `launch` opens `ms-settings:` pages, a fixed list of `shell:` data folders (Downloads,
+  Documents, Pictures...) and existing local folders. File paths, autorun folders and other
+  `shell:` verbs are still refused.
+- `core` tool profile (`tools = "core"`, `DESKREINS_TOOLS=core`, `--tools core`, or
+  `deskreins install --tools core`): 11 tools instead of 18 for small models; `batch` still
+  runs every action. The instructions drop advice about tools the profile hides.
+
 ### Improved
 - Any agent, weak or strong: the first 512 characters of the server `instructions` now stand
   alone (what deskreins is for, when to use it, the observe → act → `after:` loop, `why`, and

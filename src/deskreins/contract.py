@@ -64,6 +64,8 @@ PARAM_DOCS: dict[tuple[str | None, str], str] = {
     ("narrate", "plan"): "your short plan, shown on screen",
     ("narrate", "waiting"): "true while you wait for the user's answer in chat",
     ("session_report", "session"): "optional session id; default the current one",
+    ("app_guide", "app"): 'app name or exe ("excel", "browser", "settings"); omit for the list',
+    ("app_guide", "topic"): 'optional section: "fast paths", "keys", "pitfalls"',
     ("wait", "seconds"): "seconds to pause, at most 30",
 }
 ENUMS: dict[tuple[str, str], list[str]] = {
@@ -97,6 +99,7 @@ EXAMPLES: dict[str, str] = {
     "narrate": 'narrate(plan="Open Notepad, write the note, save it")',
     "session_report": "session_report()",
     "wait": 'wait(seconds=2, why="let the page finish loading")',
+    "app_guide": 'app_guide(app="excel", topic="fast paths")',
 }
 
 # Names models commonly use instead of the real parameter (canonical -> synonyms). A synonym is

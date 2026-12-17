@@ -27,6 +27,7 @@ class Config:
     bubble_opacity: float = 0.92
     max_image_edge: int = 1568
     vision: str = "on"  # "off": no screenshots in results, for text-only models
+    tools: str = "all"  # "core": 11 tools instead of 18, for small models
     screenshot_to_file: bool = False
     log_level: str = "info"
     language: str = "auto"  # overlay text: auto (Windows display language), en, pt
