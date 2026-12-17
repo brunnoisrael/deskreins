@@ -252,3 +252,17 @@ async def test_type_into_an_empty_field_goes_through_uia_with_keyboard_fallback(
     await call(app, "observe", {})
     await call(app, "type", {"text": "abc", "target": 4, "why": "x"})
     assert "unexpected" not in sets
+
+
+async def test_wait_is_folded_into_wait_for_and_the_old_name_still_works(app, deps):
+    names = {t.name for t in await app.list_tools()}
+    assert "wait_for" in names and "wait" not in names
+    r = await call(app, "wait_for", {"seconds": 1.5, "why": "let it load"})
+    assert r.startswith("ok: waited 1.5 s"), r
+    r = await call(app, "wait", {"seconds": 0.5, "why": "old clients"})
+    assert r.startswith("ok: waited 0.5 s"), r
+    r = await call(app, "wait_for", {"why": "x"})
+    assert "seconds for a fixed pause" in r
+    r = await call(app, "batch", {"why": "x", "steps": [{"tool": "wait_for", "seconds": 0},
+                                                        {"tool": "wait", "seconds": 0}]})
+    assert r.startswith("ok: batch done, 2/2"), r

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (fewer tools to choose from)
+- `wait` is folded into `wait_for`: with only `seconds` it is a fixed pause (max 30 s); with a
+  window or text, `seconds` bounds the wait. `wait` is no longer listed, but calls to it, also
+  as a `batch` step, keep working.
+
 ### Improved (API actions behind the GUI, text)
 - `type` with a target on an empty text field (UIA Edit with ValuePattern) sets the text through
   UI Automation, then puts the caret at the end, as typing would. No lost keystrokes, no IME or

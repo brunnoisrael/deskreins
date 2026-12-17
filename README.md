@@ -211,11 +211,10 @@ settings folder.
 | `drag` | Drag between two targets | ✍️ destructive |
 | `focus_window` | Bring a window to the front by title, exe or handle | ↕️ |
 | `launch` | Start an app (`notepad`, `msedge`, `shell:AppsFolder\…`), open a URL, a Settings page (`ms-settings:bluetooth`) or a folder, then wait for its window | ✍️ destructive |
-| `wait_for` | Return as soon as a window or text appears, or disappears (max 30 s) | 👁️ read-only |
+| `wait_for` | Return as soon as a window or text appears, or disappears (max 30 s); with only `seconds`, a fixed pause | 👁️ read-only |
 | `batch` | Run up to 20 actions in order, validated first, stopping at the first failure | ✍️ destructive |
 | `narrate` | Show the agent's plan in the overlay | 👁️ read-only |
 | `session_report` | Behavioral narrative of the current session from the hash-chained log | 👁️ read-only |
-| `wait` | Fixed pause, for when there is nothing specific to wait for | 👁️ read-only |
 | `app_guide` | Fast paths, shortcuts and pitfalls for common apps (Excel, Word, PowerPoint, browsers, Explorer, Settings, Notepad, Paint); `observe` names the guide of the app in front | 👁️ read-only |
 
 Small models do better with fewer tools: `deskreins install --client <name> --tools core` offers 11 of them (`batch` still runs every action).

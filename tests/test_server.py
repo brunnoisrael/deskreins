@@ -175,8 +175,9 @@ async def call(app, name, args):
 async def test_tools_listed_with_required_why(app):
     tools = {t.name: t for t in await app.list_tools()}
     assert {"observe", "screenshot", "zoom", "click", "type", "key", "scroll", "drag",
-            "focus_window", "launch", "narrate", "wait"} <= tools.keys()
-    for n in ("click", "type", "key", "scroll", "drag", "focus_window", "launch", "wait"):
+            "focus_window", "launch", "narrate", "wait_for"} <= tools.keys()
+    assert "wait" not in tools  # merged into wait_for(seconds=...); the old name still works
+    for n in ("click", "type", "key", "scroll", "drag", "focus_window", "launch", "wait_for"):
         assert "why" in tools[n].inputSchema["required"]
     assert {"start", "end"} <= set(tools["drag"].inputSchema["required"])
     for n in ("click", "type", "scroll", "drag", "key", "focus_window", "launch"):
