@@ -55,14 +55,12 @@ PARAM_DOCS: dict[tuple[str | None, str], str] = {
     ("wait_for", "text"): "optional; wait for this text in the window title or UI elements",
     ("wait_for", "gone"): "true: wait for it to disappear instead",
     ("wait_for", "timeout"): "seconds, at most 30",
-    ("wait_for", "seconds"): "a fixed pause of this many seconds (at most 30) when there is no "
-                             "window or text to wait for",
     ("set_value", "text"): "the new full value; empty clears the field",
     ("invoke_menu", "path"): 'menu path: "File > Save" or ["File", "Save"]',
     ("invoke_menu", "window"): "optional; " + WINDOW_DOC + ". Default: the front window",
     ("batch", "steps"): 'actions in order, each {"tool": "click", ...its arguments}; '
                         'tools: click, type, key, scroll, drag, set_value, invoke_menu, '
-                        'focus_window, launch, wait_for',
+                        'focus_window, launch, wait, wait_for',
     ("narrate", "plan"): "your short plan, shown on screen",
     ("narrate", "waiting"): "true while you wait for the user's answer in chat",
     ("session_report", "session"): "optional session id; default the current one",
@@ -78,7 +76,6 @@ BOUNDS: dict[tuple[str, str], dict[str, Any]] = {
     ("click", "count"): {"minimum": 1, "maximum": 3},
     ("scroll", "amount"): {"minimum": 1, "maximum": 50},
     ("wait_for", "timeout"): {"minimum": 0, "maximum": 30},
-    ("wait_for", "seconds"): {"minimum": 0, "maximum": 30},
     ("wait", "seconds"): {"minimum": 0, "maximum": 30},
     ("batch", "steps"): {"minItems": 1, "maxItems": 20},
 }

@@ -1422,17 +1422,11 @@ class _Server:
         return False, ""
 
     def wait_for(self, why: str, window: str | None = None, text: str | None = None,
-                 gone: bool = False, timeout: float = 10.0, seconds: float | None = None) -> str:
-        if not (window or "").strip() and not (text or "").strip():
-            if seconds is not None:  # nothing specific to wait for: a fixed pause
-                return self.wait(seconds, why)
-        elif seconds is not None:
-            timeout = seconds  # with a condition, seconds bounds the wait
-
+                 gone: bool = False, timeout: float = 10.0) -> str:
         def go() -> str:
             if not (window or "").strip() and not (text or "").strip():
                 raise _Refused("bad_args: give window (title, exe or hwnd) and/or text (part of "
-                               "a title or element name), or seconds for a fixed pause")
+                               "a title or element name)")
             try:
                 limit = max(_POLL_S, min(float(timeout), WAIT_MAX_S))
             except (TypeError, ValueError):
@@ -1716,14 +1710,12 @@ class _Server:
 
         @tool(name="wait_for")
         async def wait_for(why: str, window: str | None = None, text: str | None = None,
-                           gone: bool = False, timeout: float = 10.0,
-                           seconds: float | None = None) -> str:
+                           gone: bool = False, timeout: float = 10.0) -> str:
             """Wait until a window (title part, exe or hwnd) is open, and/or until `text` shows
             in the front window's title or UI elements (or in that window's, with `window`).
             gone=true waits for it to disappear (a "Saving..." dialog, a spinner). Returns as
-            soon as it happens; timeout max 30 s. With only `seconds`, pauses that long (max
-            30) when there is nothing specific to wait for; observe again after it."""
-            return await s._run(s.wait_for, why, window, text, gone, timeout, seconds)
+            soon as it happens; timeout max 30 s. Better than a fixed wait."""
+            return await s._run(s.wait_for, why, window, text, gone, timeout)
 
         @tool(name="set_value")
         async def set_value(target: Target, text: str, why: str, obs: int | None = None,
@@ -1748,7 +1740,7 @@ class _Server:
             """Run up to 20 actions in order without observing in between, for a sequence you
             can predict (e.g. key "ctrl+l", type the URL, key "enter"). Each step is
             {"tool": "click"|"type"|"key"|"scroll"|"drag"|"set_value"|"focus_window"|"launch"|
-            "wait_for", ...that tool's arguments}. All steps are checked first (a stale
+            "wait"|"wait_for", ...that tool's arguments}. All steps are checked first (a stale
             or unknown id runs nothing); it stops at the first step that is not ok and says
             which. Give steps an `expect` to make the batch check its own progress: a step
             whose expectation fails stops it. Observe after it."""
@@ -1806,9 +1798,6 @@ class _Server:
                 ]
 
         self._register_knowledge()
-        # `wait` lives on as wait_for(seconds=...): one tool fewer to choose from. Calls to the
-        # old name still work (see _install_contract) but it is no longer listed.
-        mcp.remove_tool("wait")
         if self._tool_profile() == "core":
             for name in list(mcp._tool_manager._tools):
                 if name not in CORE_TOOLS and name != "test_image":
@@ -1886,9 +1875,6 @@ class _Server:
 
         async def call_tool(name: str, arguments: dict[str, Any], context=None,
                             convert_result: bool = False) -> Any:
-            if name == "wait" and name not in tools:  # retired name, kept working
-                name, arguments = "wait_for", {k: v for k, v in (arguments or {}).items()
-                                               if k in ("seconds", "why")}
             tool = tools.get(name)
             if tool is None:
                 return await original(name, arguments, context=context,

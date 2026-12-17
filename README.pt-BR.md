@@ -211,10 +211,11 @@ configurações.
 | `drag` | Arrasta entre dois alvos | ✍️ altera |
 | `focus_window` | Traz uma janela para a frente por título, exe ou handle | ↕️ |
 | `launch` | Abre um app (`notepad`, `msedge`, `shell:AppsFolder\…`), uma URL, uma página do Configurações (`ms-settings:bluetooth`) ou uma pasta e espera a janela | ✍️ altera |
-| `wait_for` | Retorna assim que uma janela ou texto aparece, ou some (máx. 30 s); só com `seconds`, uma pausa fixa | 👁️ leitura |
+| `wait_for` | Retorna assim que uma janela ou texto aparece, ou some (máx. 30 s) | 👁️ leitura |
 | `batch` | Executa até 20 ações em ordem, validadas antes, parando no primeiro erro | ✍️ altera |
 | `narrate` | Mostra o plano do agente no overlay | 👁️ leitura |
 | `session_report` | Narrativa comportamental da sessão atual a partir do log encadeado | 👁️ leitura |
+| `wait` | Pausa fixa, para quando não há nada específico a esperar | 👁️ leitura |
 | `app_guide` | Atalhos, caminhos rápidos e armadilhas de apps comuns (Excel, Word, PowerPoint, navegadores, Explorer, Configurações, Bloco de Notas, Paint); o `observe` cita o guia do app em primeiro plano | 👁️ leitura |
 
 Modelos pequenos se saem melhor com menos ferramentas: `deskreins install --client <nome> --tools core` oferece 11 delas (o `batch` continua rodando todas as ações).

@@ -6,11 +6,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Changed (fewer tools to choose from)
-- `wait` is folded into `wait_for`: with only `seconds` it is a fixed pause (max 30 s); with a
-  window or text, `seconds` bounds the wait. `wait` is no longer listed, but calls to it, also
-  as a `batch` step, keep working.
-
 ### Improved (API actions behind the GUI, text)
 - `type` with a target on an empty text field (UIA Edit with ValuePattern) sets the text through
   UI Automation, then puts the caret at the end, as typing would. No lost keystrokes, no IME or
@@ -41,6 +36,9 @@ All notable changes to this project are documented here. The format follows
   guessing. With qwen2.5 7B on 22 requests: right tool 91%, valid arguments 73% as sent and 91%
   after deskreins' argument repair. Name guessing gave 0% exact for every tool (the model invents
   long names), so no tool was renamed.
+- Measured and not kept: folding `wait` into `wait_for(seconds=...)`. With qwen2.5 7B over 132
+  calls, the right tool fell from 94.7% to 90.9%, consistently on unrelated requests ("click
+  Save" sent `button="Save"`, a checkbox was set with `set_value`), so the tool list stays as it was.
 
 ### Improved
 - From the probe's misses: `scroll` takes `amount` as optional (default 3); a target wrapped as

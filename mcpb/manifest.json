@@ -111,6 +111,10 @@
     {
       "name": "session_report",
       "description": "Report what this session did: every action, its outcome and the user's stops, from the hash-chained log."
+    },
+    {
+      "name": "wait",
+      "description": "Pause a fixed number of seconds (max 30) when there is nothing specific to wait for; prefer wait_for."
     }
   ],
   "tools_generated": true,
