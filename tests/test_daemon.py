@@ -76,3 +76,28 @@ def test_call_without_a_daemon_explains_how_to_start_one(tmp_path, monkeypatch, 
     monkeypatch.setenv("APPDATA", str(tmp_path))
     assert cli.main(["call", "observe", "--no-start"]) == 1
     assert "deskreins daemon" in capsys.readouterr().out
+
+
+def test_rebinding_hosts_and_browser_origins_are_refused(running):
+    port = daemon.read_state(running)["port"]
+    token = daemon.read_state(running)["token"]
+    auth = {"Authorization": f"Bearer {token}"}
+    url = f"http://127.0.0.1:{port}/mcp"
+    # A web page that rebound its own name to 127.0.0.1 sends its own Host.
+    r = httpx.post(url, json={}, headers={**auth, "Host": f"evil.example:{port}"}, timeout=5)
+    assert r.status_code == 403
+    r = httpx.post(url, json={}, headers={**auth, "Origin": "https://evil.example"}, timeout=5)
+    assert r.status_code == 403
+    # The real client (no Origin, our Host) still works.
+    text, err = daemon.call("click", {"why": "x"}, path=running, start=False)
+    assert err and "target" in text
+
+
+def test_token_file_is_readable_only_by_the_user(running):
+    import subprocess
+    import sys
+    if sys.platform != "win32":
+        pytest.skip("Windows ACL")
+    acl = subprocess.run(["icacls", str(running)], capture_output=True, text=True).stdout
+    assert "(I)" not in acl  # nothing inherited from the parent folder
+    assert "BUILTIN\\Users" not in acl and "Everyone" not in acl

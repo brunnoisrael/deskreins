@@ -52,16 +52,32 @@ def _free_port() -> int:
 
 class TokenGate:
     """ASGI wrapper: every request needs `Authorization: Bearer <token>`; POST /shutdown stops
-    the server; any request counts as activity for the idle timeout."""
+    the server; any request counts as activity for the idle timeout.
 
-    def __init__(self, inner, token: str, on_shutdown):
+    Before the token, it refuses what a web page could send: a Host other than 127.0.0.1 or
+    localhost on our port (DNS rebinding) and any Origin header (browsers send one on
+    cross-site requests; the CLI never does)."""
+
+    def __init__(self, inner, token: str, on_shutdown, port: int = 0):
         self.inner, self.token, self.on_shutdown = inner, token, on_shutdown
+        self.hosts = ({f"127.0.0.1:{port}", f"localhost:{port}"} if port
+                      else {"127.0.0.1", "localhost"})
         self.last_activity = time.monotonic()
+
+    def _host_ok(self, host: str) -> bool:
+        host = host.strip().lower()
+        if self.hosts == {"127.0.0.1", "localhost"}:  # port unknown (tests): match the name
+            host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        return host in self.hosts
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.inner(scope, receive, send)
         headers = dict(scope.get("headers") or [])
+        if not self._host_ok(headers.get(b"host", b"").decode("latin-1")):
+            return await _plain(send, 403, "host not allowed")
+        if headers.get(b"origin") is not None:
+            return await _plain(send, 403, "cross-origin requests are not allowed")
         got = headers.get(b"authorization", b"").decode("latin-1")
         if not hmac.compare_digest(got, f"Bearer {self.token}"):
             return await _plain(send, 401, "missing or wrong token")
@@ -96,7 +112,7 @@ def serve(app, path: Path | None = None, port: int = 0,
         if server is not None:
             server.should_exit = True
 
-    gate = TokenGate(app.streamable_http_app(), token, stop)
+    gate = TokenGate(app.streamable_http_app(), token, stop, port=port)
     server = uvicorn.Server(uvicorn.Config(gate, host="127.0.0.1", port=port,
                                            log_level="warning", lifespan="on"))
 
@@ -116,6 +132,7 @@ def serve(app, path: Path | None = None, port: int = 0,
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps({"port": port, "token": token, "pid": os.getpid()}),
                            encoding="utf-8")
+            _owner_only(tmp)
             os.replace(tmp, path)
         try:
             await serving
@@ -127,6 +144,21 @@ def serve(app, path: Path | None = None, port: int = 0,
                     path.unlink()
 
     asyncio.run(main())
+
+
+def _owner_only(path: Path) -> None:
+    """Best effort: only the current user (and SYSTEM) may read the token file."""
+    if sys.platform != "win32":
+        with contextlib.suppress(OSError):
+            os.chmod(path, 0o600)
+        return
+    user = os.environ.get("USERNAME")
+    if not user:
+        return
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F",
+                        "/grant:r", "*S-1-5-18:F"], capture_output=True, timeout=10,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 # ---------------------------------------------------------------- client side

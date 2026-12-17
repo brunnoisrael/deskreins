@@ -84,9 +84,18 @@ def test_gen_assigned_monotonic_and_expected_gen(monkeypatch):
     assert g2 > g1
     assert resolve(3, st, expected_gen=g2).point == (30, 20)
     assert resolve(3, st).point == (30, 20)  # None -> latest
+    # The element is in both observations: the outdated id is mapped, with a note.
+    r = resolve(3, st, expected_gen=g1)
+    assert r.point == (30, 20) and f"obs={g1} was outdated" in r.note
+    # Gone from the latest observation, or ambiguous there: refused.
+    st.set(Observation(ScreenMap((0, 0), 1.0, (800, 600)), {}, w, 1))
     with pytest.raises(TargetError) as ei:
         resolve(3, st, expected_gen=g1)
     assert ei.value.code == "stale_target"
+    twin = Element(9, e.name, e.role, e.rect, e.patterns, False, True, e.hwnd)
+    st.set(Observation(ScreenMap((0, 0), 1.0, (800, 600)), {3: e, 9: twin}, w, 1))
+    with pytest.raises(TargetError):
+        resolve(3, st, expected_gen=g1)
 
 
 def test_coordinate_bounds():

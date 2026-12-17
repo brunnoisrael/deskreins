@@ -36,21 +36,31 @@ class Observation:
 
 
 class ObservationStore:
+    _KEEP = 5  # recent observations kept to map an outdated id onto the latest one
+
     def __init__(self) -> None:
         self._obs: Observation | None = None
         self._lock = threading.Lock()
         self._gen = 0
+        self._recent: dict[int, Observation] = {}
 
     def set(self, obs: Observation) -> int:
         with self._lock:
             self._gen += 1
             obs.gen = self._gen
             self._obs = obs
+            self._recent[self._gen] = obs
+            for g in [g for g in self._recent if g <= self._gen - self._KEEP]:
+                del self._recent[g]
             return self._gen
 
     def last(self) -> Observation | None:
         with self._lock:
             return self._obs
+
+    def get(self, gen: int) -> Observation | None:
+        with self._lock:
+            return self._recent.get(gen)
 
 
 @dataclass
@@ -58,6 +68,7 @@ class Resolved:
     point: tuple[int, int]  # physical
     element: Element | None
     window: WindowInfo | None
+    note: str = ""  # e.g. an outdated id mapped onto the latest observation
 
 
 class TargetError(Exception):
@@ -97,13 +108,45 @@ def _check_fresh(e: Element, win: WindowInfo | None) -> None:
                  f'the window you want in front, or observe again')
 
 
+def _retarget(target: Any, old: Observation | None, new: Observation) -> tuple[int, str] | None:
+    """An id from an outdated observation, mapped onto the latest one: only when the old
+    element (same role and non-empty name) matches exactly one element there. Names already
+    resolve against the latest observation; points from old screenshots are never moved."""
+    if old is None:
+        return None
+    if isinstance(target, str):
+        m = _ID_RE.match(target.strip())
+        if not m:
+            return (None if _COORD_RE.match(target.strip()) else (target, ""))  # type: ignore[return-value]
+        target = int(m.group(1) or m.group(2))
+    if not isinstance(target, int) or isinstance(target, bool):
+        return None
+    e = old.elements.get(target)
+    if e is None or not e.name.strip():
+        return None
+    same = [x for x in new.elements.values() if x.role == e.role and x.name == e.name]
+    if len(same) != 1:
+        return None
+    hit = same[0]
+    note = (f'note: obs={old.gen} was outdated; [{target}] {e.role} "{e.name[:40]}" is '
+            f"[{hit.id}] in obs={new.gen}, so that one was used")
+    return hit.id, note
+
+
 def resolve(target: int | dict | str, store: ObservationStore,
             expected_gen: int | None = None) -> Resolved:
     obs = store.last()
     if obs is None:
         raise TargetError("no_observation", "no observation yet; call observe/screenshot first")
     if expected_gen is not None and expected_gen != obs.gen:
-        raise _stale("observation is outdated; observe again")
+        mapped = _retarget(target, store.get(expected_gen), obs)
+        if mapped is None:
+            raise _stale(f"observation obs={expected_gen} is outdated (latest is obs={obs.gen}); "
+                         "observe again or use an id from the latest one")
+        new_id, note = mapped
+        res = resolve(new_id, store)
+        res.note = note
+        return res
     if isinstance(target, dict):
         x, y = target.get("x"), target.get("y")
         ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y))

@@ -111,3 +111,59 @@ async def test_observe_delta_deduplicates_identical_image(app, deps):
     r2 = await app.call_tool("observe", {"delta": True})
     assert len(r2) == 1  # image omitted
     assert "image unchanged since obs=1" in r2[0].text
+
+
+def test_unnamed_controls_take_the_text_on_them_and_loose_words_join_into_lines():
+    from deskreins.ocr import has_unnamed_controls, name_from_text
+
+    def word(i, text, rect):
+        return Element(i, text, "OcrText", rect, frozenset({"ocr"}), False, True, 5)
+    btn = Element(1, "", "Button", (100, 100, 200, 130), frozenset({"invoke"}), False, True, 5)
+    named = Element(2, "Close", "Button", (300, 0, 320, 20), frozenset({"invoke"}), False, True, 5)
+    bar = Element(3, "", "TitleBar", (0, 0, 400, 20), frozenset({"value"}), False, True, 5)
+    assert has_unnamed_controls([btn, named]) and not has_unnamed_controls([named, bar])
+    words = [word(10, "Save", (110, 105, 140, 125)), word(11, "file", (145, 105, 170, 125)),
+             word(12, "Status:", (100, 50, 150, 65)), word(13, "Ready", (155, 50, 190, 65)),
+             word(14, "Far", (390, 50, 400, 65))]
+    out = name_from_text([btn, named, bar], words)
+    by_id = {e.id: e for e in out}
+    assert by_id[1].name == "Save file" and by_id[2].name == "Close" and by_id[3].name == ""
+    loose = sorted(e.name for e in out if e.role == "OcrText")
+    assert loose == ["Far", "Status: Ready"]
+
+
+async def test_observe_names_unnamed_buttons_from_the_screen(app, deps):
+    unnamed = Element(9, "", "Button", (100, 400, 200, 430), frozenset({"invoke"}), False, True,
+                      WIN.hwnd)
+
+    def snap(window, max_elements=300, timeout_s=2.0):
+        s = Snapshot([unnamed] + [Element(20 + i, f"B{i}", "Button", (i * 50, 500, i * 50 + 40, 520),
+                                          frozenset({"invoke"}), False, True, WIN.hwnd)
+                                  for i in range(5)])
+        s.partial = None
+        return s
+    deps.snapshot = snap
+    deps.ocr = lambda img, smap, win, start_id: [
+        Element(start_id, "Confirm", "OcrText", (120, 405, 180, 425), frozenset({"ocr"}), False,
+                True, win.hwnd)]
+    txt = (await app.call_tool("observe", {}))[0].text
+    assert '[9] Button "Confirm"' in txt, txt
+    deps.cfg.ocr_names = False
+    txt = (await app.call_tool("observe", {}))[0].text
+    assert '[9] Button ""' in txt
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="Windows.Media.Ocr")
+def test_windows_ocr_reads_rendered_text():
+    import io
+
+    from PIL import ImageDraw, ImageFont
+
+    from deskreins.ocr import _run_windows_ocr
+    img = Image.new("RGB", (420, 80), "white")
+    ImageDraw.Draw(img).text((20, 20), "Confirm Export", fill="black",
+                             font=ImageFont.truetype("arial.ttf", 32))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    words = [w.text for w in _run_windows_ocr(buf.getvalue(), timeout_s=20)]
+    assert "Confirm" in words and "Export" in words, words

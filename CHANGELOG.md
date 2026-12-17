@@ -6,6 +6,61 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Improved (long calls, outdated ids, risky windows)
+- `wait`, `wait_for` and `batch` send MCP progress notifications (at most one per second) to
+  clients that asked for them with a progress token: Claude Code shows them and treats them as
+  activity, so a long wait is not mistaken for a hung server. Best effort; nothing changes for
+  clients that do not ask.
+- `batch` starts no new step after 45 s and returns what ran plus the steps left, so Codex (60 s
+  tool timeout) and similar clients get a result instead of a dropped call.
+- An action with `obs=N` from one of the last 5 observations no longer fails just because the
+  model observed again since: when the element (same role and name) is exactly once in the
+  latest observation, that one is used and the result says so (`note: obs=3 was outdated; [12]
+  Button "Save" is [40] in obs=5`). Missing or ambiguous elements and points from old
+  screenshots are still refused.
+- When a terminal or the Run box is in front after an action, the result carries a `risk:` line:
+  typed text plus Enter runs commands there, so only type what the user asked for.
+- `observe`, `batch`, `session_report` and `app_guide` set
+  `_meta["anthropic/maxResultSizeChars"]` to 200,000, so Claude Code keeps their text inline
+  instead of moving results over 50,000 chars to a file.
+
+### Fixed (found by running opencode with local models)
+- The OCR fallback never returned text on Windows PowerShell 5.1: the script called
+  `GetAwaiter()` on WinRT operations, which 5.1 does not have. It now converts them with
+  `AsTask`, and reads the window crop at 2x (the downscaled screenshot lost whole words such as
+  "Confirm" and "Export"). A Windows test runs the real OCR on rendered text.
+- A left click sent through UI Automation Invoke that changed nothing on screen (Tk's native
+  buttons accept Invoke and ignore it) is now pressed with the mouse in the same call, and the
+  result says so. Apps where Invoke has kept working (3+ verified clicks, 70%+) are trusted and
+  never pressed twice.
+- `deskreins install opencode` sets the MCP `timeout` to 120 s: opencode's default of 5 s cut
+  off `wait_for` (up to 30 s), approvals and slow cold starts.
+
+### Improved (text-only agents)
+- `observe` names controls that UI Automation leaves unnamed (Tk, owner-drawn) with the text
+  OCR reads on them (`Button ""` becomes `Button "Confirm"`), and lists loose on-screen text
+  joined by line (`OcrText "Status: Ready (OK)"`). Only runs when such a control is present;
+  turn it off with `ocr_names = false`.
+
+### Security (CLI daemon)
+- The local daemon refuses any request whose `Host` is not `127.0.0.1:<port>` or
+  `localhost:<port>` (DNS rebinding) and any request with an `Origin` header (browsers send one;
+  the CLI never does), before checking the token.
+- `daemon.json`, which holds the token, is readable only by the current user and SYSTEM
+  (inheritance removed with icacls; `chmod 600` elsewhere).
+
+### Added (measurement)
+- `bench/opencode_e2e.py` runs real tasks end to end with opencode and local Ollama models
+  (a fixture window, Notepad) and logs success, tool calls, errors and false "done" claims;
+  `bench/e2e_charts.py` draws before/after charts. The fixture gained an "I agree" checkbox and a
+  Start button that stays disabled for a few seconds.
+- Findings from building it (no before/after numbers yet: the run was stopped): opencode's Code
+  Mode makes small models print the JavaScript instead of running it, so the runs use
+  `codemode: false`; `opencode run` often asks the model before the MCP server has connected
+  (about half the runs), so a recording proxy checks the first request's tool list and retries;
+  qwen2.5 7B prints tool calls as JSON text under opencode's ~8k-token system prompt, while
+  qwen3 8B and 14B call the tools.
+
 ### Improved (API actions behind the GUI, text)
 - `type` with a target on an empty text field (UIA Edit with ValuePattern) sets the text through
   UI Automation, then puts the caret at the end, as typing would. No lost keystrokes, no IME or

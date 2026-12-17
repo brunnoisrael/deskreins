@@ -28,6 +28,7 @@ def test_opencode_install_merges_and_uninstalls(tmp_path):
     cfg = json5_load((tmp_path / "opencode.jsonc").read_text())
     assert "other" in cfg["mcp"]["servers"]
     assert cfg["mcp"]["servers"]["deskreins"]["command"][0].endswith("python.exe")
+    assert cfg["mcp"]["servers"]["deskreins"]["timeout"] == 120_000  # not the 5 s default
     assert {"action": "deskreins_*", "resource": "*", "effect": "deny"} in cfg["permissions"]
     agent_txt = (tmp_path / ".opencode/agents/desktop.md").read_text()
     assert agent_txt.count("deskreins_*") == 1

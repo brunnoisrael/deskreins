@@ -20,6 +20,7 @@ class Config:
     uia_click: bool = True  # left-click buttons/checkboxes through UI Automation, mouse as fallback
     uia_type: bool = True  # type into an empty text field through UI Automation, keyboard as fallback
     ocr_fallback: bool = True  # run OCR when UIA sees too few elements or a large blank Pane
+    ocr_names: bool = True  # name controls UIA leaves unnamed from the text on them (Tk, owner-drawn)
     toast_guard: bool = True  # flag/refuse actions when an unexpected new window/toast appears
     datamark_text: bool = False  # spotlighting-style datamarking on untrusted UI/OCR text
     compact_observe: bool = True  # prune unnamed, pattern-less decorative elements

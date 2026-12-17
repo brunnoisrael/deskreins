@@ -137,11 +137,29 @@ async def test_note_after_several_unverified_actions(app, deps):
 
 async def test_left_click_on_a_button_goes_through_uia_with_mouse_fallback(app, deps):
     calls = []
-    deps.background_act = lambda pt, name, pats: (calls.append((name, pats)), "uia:invoke")[1]
+
+    def invoke(pt, name, pats):
+        calls.append((name, pats))
+        deps.capture.color = "black" if deps.capture.color == "white" else "white"  # it worked
+        return "uia:invoke"
+    deps.background_act = invoke
     await call(app, "observe", {})
     r = await call(app, "click", {"target": 2, "why": "save"})
     assert r.startswith("ok:") and "uia:invoke" in r, r
     assert calls == [("Save", frozenset({"invoke"}))] and deps.inputs.calls == []
+    # Invoke accepted but nothing moved on screen (Tk buttons): the mouse clicks too.
+    deps.background_act = lambda pt, name, pats: "uia:invoke"
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": 2, "why": "save"})
+    assert "Invoke had no visible effect, so the mouse clicked" in r, r
+    assert [c[0] for c in deps.inputs.calls] == ["click"]
+    deps.inputs.calls.clear()
+    # Where Invoke has proven itself, an invisible effect is trusted: no second press.
+    for _ in range(6):
+        app._deskreins._bandit.update("notepad.exe", "Button", "click", "uia", True)
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": 2, "why": "save"})
+    assert "no visible effect" not in r and deps.inputs.calls == [], r
     # UIA could not do it: the mouse clicks instead, in the same action.
     deps.background_act = lambda pt, name, pats: None
     await call(app, "observe", {})
@@ -252,3 +270,67 @@ async def test_type_into_an_empty_field_goes_through_uia_with_keyboard_fallback(
     await call(app, "observe", {})
     await call(app, "type", {"text": "abc", "target": 4, "why": "x"})
     assert "unexpected" not in sets
+
+
+async def test_waits_and_batches_report_progress_to_clients_that_ask(app, deps, monkeypatch):
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    from deskreins import server as server_mod
+    monkeypatch.setattr(server_mod, "_PROGRESS_EVERY_S", 0.0)
+    seen = []
+
+    async def on_progress(done, total, message):
+        seen.append((done, total, message))
+
+    async with create_connected_server_and_client_session(app._mcp_server) as client:
+        res = await client.call_tool("wait", {"seconds": 1, "why": "x"},
+                                     progress_callback=on_progress)
+        assert res.content[0].text.startswith("ok: waited 1 s")
+        assert seen and seen[-1][1] == 1.0 and "waited" in seen[-1][2]
+        seen.clear()
+        res = await client.call_tool("batch", {"why": "x", "steps": [
+            {"tool": "wait", "seconds": 0}, {"tool": "wait", "seconds": 0}]},
+            progress_callback=on_progress)
+        assert res.content[0].text.startswith("ok: batch done, 2/2")
+        assert [m for _, _, m in seen][:2] == ["step 1/2: wait", "step 2/2: wait"]
+        seen.clear()
+        await client.call_tool("wait", {"seconds": 1, "why": "x"})  # no token: nothing sent
+        assert seen == []
+
+
+async def test_text_heavy_tools_ask_claude_code_to_keep_their_text_inline(app):
+    tools = {t.name: t for t in await app.list_tools()}
+    for name in ("observe", "session_report", "app_guide", "batch"):
+        assert (tools[name].meta or {}).get("anthropic/maxResultSizeChars") == 200_000, name
+    assert not (tools["click"].meta or {}).get("anthropic/maxResultSizeChars")
+
+
+
+async def test_a_terminal_in_front_puts_a_risk_line_in_the_result(app, deps):
+    from tests.test_server import NOTEPAD
+
+    from deskreins.windows import WindowInfo
+    await call(app, "observe", {})
+    r = await call(app, "key", {"keys": "ctrl+s", "why": "save"})
+    assert "risk:" not in r
+    shell = WindowInfo(77, "Windows PowerShell", "powershell.exe", 77, NOTEPAD.rect, False, 0)
+    deps.wins.fg = shell
+    await call(app, "observe", {})
+    r = await call(app, "key", {"keys": "ctrl+s", "why": "save"})
+    assert "risk: a terminal or the Run box is in front" in r, r
+    deps.wins.fg = WindowInfo(78, "Executar", "explorer.exe", 78, NOTEPAD.rect, False, 0)
+    await call(app, "observe", {})
+    assert "risk:" in await call(app, "key", {"keys": "ctrl+s", "why": "save"})
+
+
+async def test_a_long_batch_pauses_before_clients_time_out(app, deps, monkeypatch):
+    from deskreins import server as server_mod
+    monkeypatch.setattr(server_mod, "_BATCH_BUDGET_S", 0.5)
+    clock = [0.0]
+    deps.sleep = lambda sec: clock.__setitem__(0, clock[0] + sec)
+    monkeypatch.setattr(server_mod.time, "monotonic", lambda: clock[0])
+    r = await call(app, "batch", {"why": "x", "steps": [
+        {"tool": "wait", "seconds": 1}, {"tool": "wait", "seconds": 1},
+        {"tool": "wait", "seconds": 1}]})
+    assert r.startswith("ok: batch paused after 1/3 steps"), r
+    assert "steps from 2 (wait) did not run" in r

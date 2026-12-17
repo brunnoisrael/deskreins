@@ -54,6 +54,9 @@ def install_opencode(root: Path, scope: str = "project") -> list[Path]:
     servers[SERVER_NAME] = {
         "type": "local",
         "command": server_command(),
+        # opencode's default is 5 s per request (and for the connect): wait_for waits up to 30 s,
+        # an approval up to a minute, and a cold start can take several seconds.
+        "timeout": 120_000,
     }
     perms = expect(cfg, "permissions", list, cfg_path)
     if _DENY_RULE not in perms:

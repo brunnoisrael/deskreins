@@ -65,13 +65,15 @@ class FakeInputs:
 class FakeCapture:
     def __init__(self):
         self.calls = []
+        self.color = "white"  # tests change it to simulate a visible effect
 
     def capture(self, region=None, monitor=None, max_edge=1568):
         self.calls.append((region, monitor, max_edge))
         if region is not None:
             l, t, r, b = region
-            return Shot(Image.new("RGB", (r - l, b - t), "white"), ScreenMap((l, t), 1.0, (r - l, b - t)))
-        return Shot(Image.new("RGB", (800, 600), "white"), ScreenMap((0, 0), 1.0, (800, 600)))
+            return Shot(Image.new("RGB", (r - l, b - t), self.color),
+                        ScreenMap((l, t), 1.0, (r - l, b - t)))
+        return Shot(Image.new("RGB", (800, 600), self.color), ScreenMap((0, 0), 1.0, (800, 600)))
 
     def list_monitors(self):
         return [Monitor(0, (0, 0, 800, 600), 1.0, True)]
@@ -288,13 +290,22 @@ async def test_no_observation_error_not_raise(app, deps):
     assert r.startswith("no_observation")
 
 
-async def test_stale_obs_generation_refused(app, deps):
+async def test_outdated_obs_maps_the_id_onto_the_latest_or_refuses(app, deps):
     await call(app, "observe", {})
     old = deps.store.last().gen
     await call(app, "observe", {})
+    # The same element (Button "Save") is in the latest observation: used, and said so.
     r = await call(app, "click", {"target": 2, "why": "x", "obs": old})
-    assert r.startswith("stale_target")
-    assert deps.inputs.calls == []
+    assert r.startswith("ok") and f"obs={old} was outdated" in r, r
+    deps.inputs.calls.clear()
+    # A point from an old screenshot is never moved: refused.
+    r = await call(app, "click", {"target": {"x": 5, "y": 5}, "why": "x", "obs": old})
+    assert r.startswith("stale_target") and deps.inputs.calls == []
+    # Too old to remember: refused.
+    for _ in range(6):
+        await call(app, "observe", {})
+    r = await call(app, "click", {"target": 2, "why": "x", "obs": old})
+    assert r.startswith("stale_target") and deps.inputs.calls == []
     r = await call(app, "click", {"target": 2, "why": "x", "obs": deps.store.last().gen})
     assert r.startswith("ok")
 
