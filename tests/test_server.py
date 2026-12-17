@@ -124,6 +124,7 @@ def deps(tmp_path, monkeypatch):
         store=ObservationStore(), log=ActionLog(tmp_path / "actions.jsonl"),
         capture=FakeCapture(), snapshot=fake_snapshot, inputs=FakeInputs(), wins=FakeWins(),
         background_act=lambda pt, name, pats: None,  # tests never reach the real UIA
+        set_value=lambda pt, name, text: None,
         approval_timeout_s=0.3, sleep=lambda s: d.slept.append(s),
         focused_is_password=lambda: d.pwd_checks.append("focused") or d.focused_pwd,
         point_is_password=lambda x, y: d.pwd_checks.append(("point", x, y)) or d.point_pwd,

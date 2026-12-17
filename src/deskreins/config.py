@@ -18,6 +18,7 @@ class Config:
     semantic_after: bool = True  # after each action, diff the front window's UI tree too
     coordinate_guard: bool = True  # refuse a coordinate click if the screen there changed
     uia_click: bool = True  # left-click buttons/checkboxes through UI Automation, mouse as fallback
+    uia_type: bool = True  # type into an empty text field through UI Automation, keyboard as fallback
     ocr_fallback: bool = True  # run OCR when UIA sees too few elements or a large blank Pane
     toast_guard: bool = True  # flag/refuse actions when an unexpected new window/toast appears
     datamark_text: bool = False  # spotlighting-style datamarking on untrusted UI/OCR text

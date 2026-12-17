@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Improved (API actions behind the GUI, text)
+- `type` with a target on an empty text field (UIA Edit with ValuePattern) sets the text through
+  UI Automation, then puts the caret at the end, as typing would. No lost keystrokes, no IME or
+  autocorrect surprises, and long text is instant. A field that already holds text, text with
+  line breaks or tabs, password fields and any UIA failure keep the keyboard. The execution
+  bandit sends an app back to the keyboard after repeated misses. Turn it off with
+  `uia_type = false`. Validated in a Qt window (new GUI test).
+
 ### Added (distribution)
 - Claude Desktop extension: `scripts/build_mcpb.py` generates `mcpb/` (manifest 0.4 with
   `server.type: "uv"`, a small uv project that pulls deskreins from PyPI, the icon) and with

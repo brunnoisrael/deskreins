@@ -205,3 +205,50 @@ async def test_split_chords_are_joined(app, deps):
         {"tool": "key", "down": "enter", "up": "enter"}]})
     assert r.startswith("ok: batch done, 2/2"), r
     assert "pressed ctrl+l" in r and "pressed enter" in r
+
+
+def _with_search_field(deps):
+    from tests.test_server import PWD, SAVE
+
+    from deskreins.uia import Snapshot
+    search = Element(4, "Search", "Edit", (300, 10, 500, 30), frozenset({"value"}), False, True, 5)
+
+    def snap(window, max_elements=300, timeout_s=2.0):
+        s = Snapshot([PWD, SAVE, search])
+        s.partial = None
+        return s
+    deps.snapshot = snap
+
+
+async def test_type_into_an_empty_field_goes_through_uia_with_keyboard_fallback(app, deps):
+    _with_search_field(deps)
+    sets = []
+    deps.set_value = lambda pt, name, text: (sets.append((name, text)), ("ok", text))[1]
+    deps.focus_info = ("Edit", "Search", "", False)
+    await call(app, "observe", {})
+    r = await call(app, "type", {"text": "olá mundo", "target": 4, "why": "search"})
+    assert r.startswith("ok: typed 9 chars") and "uia:value" in r, r
+    assert sets == [("Search", "olá mundo")]
+    kinds = [c[0] for c in deps.inputs.calls]
+    assert kinds == ["click", "press"] and "type" not in kinds  # focus, then caret to the end
+    # A field that already holds text: typing inserts at the caret, so the keyboard types.
+    deps.inputs.calls.clear()
+    deps.focus_info = ("Edit", "Search", "abc", False)
+    await call(app, "observe", {})
+    await call(app, "type", {"text": "x", "target": 4, "why": "x"})
+    assert [c[0] for c in deps.inputs.calls] == ["click", "type"] and len(sets) == 1
+    # Line breaks keep the keyboard (Enter means something); so does a UIA failure.
+    for text, setter in (("a\nb", deps.set_value), ("abc", lambda pt, name, t: None)):
+        deps.inputs.calls.clear()
+        deps.set_value = setter
+        deps.focus_info = ("Edit", "Search", "", False)
+        await call(app, "observe", {})
+        r = await call(app, "type", {"text": text, "target": 4, "why": "x"})
+        assert r.startswith("ok:") and [c[0] for c in deps.inputs.calls] == ["click", "type"], r
+    assert len(sets) == 1
+    # Turned off in the config: always the keyboard.
+    deps.cfg.uia_type = False
+    deps.set_value = lambda pt, name, t: sets.append("unexpected") or ("ok", t)
+    await call(app, "observe", {})
+    await call(app, "type", {"text": "abc", "target": 4, "why": "x"})
+    assert "unexpected" not in sets

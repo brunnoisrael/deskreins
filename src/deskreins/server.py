@@ -185,7 +185,11 @@ _TARGET_ARGS = ("target", "start", "end")
 # result. API actions behind GUI tools gave +6 to +8 points and up to 58% fewer steps in UFO2.
 _UIA_CLICK_PATTERNS = frozenset({"invoke", "toggle"})
 _UIA_CLICK_SKIP_ROLES = frozenset({"Edit", "Document", "ComboBox", "Pane", "Window", "Custom"})
-_UIA_CLICK_MIN_RATE = 0.4  # learned success rate below which this app/role goes back to the mouse
+_UIA_CLICK_MIN_RATE = 0.4
+# `type` into an empty text field goes through ValuePattern.SetValue (no lost keystrokes, no
+# IME or autocorrect surprises); text with line breaks or tabs keeps the keyboard, since Enter
+# and Tab mean something there.
+_UIA_TYPE_ROLES = frozenset({"Edit"})  # learned success rate below which this app/role goes back to the mouse
 _CONSEQUENTIAL_RE = re.compile(
     r"\b(send|submit|pay|buy|purchase|place order|checkout|check out|order now|delete|"
     r"remove|transfer|publish|post|tweet|confirm|sign|agree|accept|install|uninstall|"
@@ -1144,6 +1148,30 @@ class _Server:
         rate, seen = self._bandit.stats(exe, e.role, "click", "uia")
         return seen < 3 or rate >= _UIA_CLICK_MIN_RATE
 
+    def _uia_type_ok(self, res: Resolved, win: WindowInfo | None, text: str) -> bool:
+        e = res.element
+        if (not self.d.cfg.uia_type or e is None or e.is_password or not e.enabled
+                or e.role not in _UIA_TYPE_ROLES or "value" not in e.patterns
+                or any(c in text for c in "\r\n\t")):
+            return False
+        exe = win.exe if win is not None else ""
+        rate, seen = self._bandit.stats(exe, e.role, "type", "uia")
+        return seen < 3 or rate >= _UIA_CLICK_MIN_RATE
+
+    def _type_by_value(self, res: Resolved, text: str) -> str | None:
+        """After the focusing click: set an EMPTY field's value through UIA and put the caret at
+        the end, as typing would. None when the field is not empty or UIA could not do it (the
+        caller then types). A field that already has text keeps the keyboard: typing inserts at
+        the caret, SetValue would replace."""
+        info = self.d.focused_info()
+        if info is None or info[3] or info[2] != "":
+            return None
+        out = self.d.set_value(res.point, res.element.name, text)
+        if not out or out[0] != "ok" or out[1] == "":
+            return None
+        self.d.inputs.press(parse_keys("end"))
+        return "uia:value"
+
     def type_(self, text: str, why: str, target: Any = None, obs: int | None = None,
               expect: Any = None) -> str:
         def go() -> str:
@@ -1165,14 +1193,22 @@ class _Server:
                     self._same_point(target, obs, res, win)  # after any confirmation wait
                     self._coordinate_guard(res)
 
-                def act():
+                use_uia = self._uia_type_ok(res, win, text)
+
+                def act() -> str:
                     self.d.inputs.click(point[0], point[1], "left", 1)
                     # Re-check focus after clicking in case the click moved focus into a password field.
                     focused_pwd = self.d.focused_is_password()
                     self._password_gate(focused_pwd)
                     secret = focused_pwd or (res.element is not None and res.element.is_password)
+                    if use_uia and not secret:
+                        route = self._type_by_value(res, text)
+                        if route:
+                            return route
                     self.d.inputs.type_text(text, secret=secret)
-                self._do("type", point, win, act, recheck=recheck)
+                    return "foreground"
+                self._route = self._do("type", point, win, act, recheck=recheck,
+                                       route="uia" if use_uia else "gui")
                 return f"ok: typed {len(text)} chars into {self._desc(res)}"
             win = self.d.wins.foreground()
             self._authorize("type", win)
