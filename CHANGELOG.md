@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (thin CLI for shell-only agents)
+- `deskreins call <tool> key=value ...`, `deskreins tools` and `deskreins daemon [--stop|--status]`.
+  The first call starts a local daemon (MCP over streamable HTTP on 127.0.0.1, random port, bearer
+  token kept in `daemon.json` in the settings folder) that holds observations, the overlay, the
+  stop hotkey and the input lease, so element ids from one command work in the next. Results
+  print as text; screenshots are saved as files; the exit code is 1 on a tool error. The daemon
+  exits after 30 idle minutes (`--idle-minutes`).
+
 ### Added (measured with a small local model)
 - `bench/toolcall_probe.py`: offline probe of how a local model (Ollama) uses the tool contract:
   call made, expected tool, arguments valid as sent and after repair, plus PA-Tool-style name

@@ -5,6 +5,9 @@
     deskreins config               print a standard mcpServers entry for any other MCP client
     deskreins uninstall --client X
     deskreins log [--tail N] [--verify]   read or verify the local action log
+    deskreins call <tool> [key=value ...]  one tool call from a shell (starts the daemon)
+    deskreins tools                        list the tools and their parameters
+    deskreins daemon [--stop|--status]     the local server that `call` talks to
 """
 from __future__ import annotations
 
@@ -65,6 +68,20 @@ def build_parser() -> argparse.ArgumentParser:
                    help="print a behavioral session narrative from the action log")
     p.add_argument("--session", default=None, help="session id for --report (default latest)")
 
+    p = sub.add_parser("call", help="run one tool from a shell, e.g. `deskreins call click "
+                                    "target=12 why=\"open File\"` (starts the daemon if needed)")
+    p.add_argument("tool")
+    p.add_argument("args", nargs="*", help="key=value pairs (values parsed as JSON when they "
+                                           "can be), or one JSON object")
+    p.add_argument("--no-start", action="store_true", help="fail instead of starting the daemon")
+    sub.add_parser("tools", help="list the tools with their parameters (starts the daemon)")
+    p = sub.add_parser("daemon", help="run the local server that `call` uses, in the foreground; "
+                                      "it keeps observations between calls")
+    p.add_argument("--stop", action="store_true", help="stop the running daemon")
+    p.add_argument("--status", action="store_true", help="say whether a daemon is running")
+    p.add_argument("--idle-minutes", type=float, default=None,
+                   help="exit after this many minutes without calls (default 30, 0 = never)")
+
     sub.add_parser("config", help="print the mcpServers JSON entry for any MCP client "
                                   "(Cursor, VS Code, Claude Desktop, Windsurf, Gemini CLI...)")
     return parser
@@ -72,17 +89,19 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.command in (None, "serve"):
-        import os
+    import os
 
-        if args.vision:
-            os.environ["DESKREINS_VISION"] = args.vision
-        if args.tools:
-            os.environ["DESKREINS_TOOLS"] = args.tools
+    if args.vision:
+        os.environ["DESKREINS_VISION"] = args.vision
+    if args.tools:
+        os.environ["DESKREINS_TOOLS"] = args.tools
+    if args.command in (None, "serve"):
         from .server import run
 
         run()
         return 0
+    if args.command in ("call", "tools", "daemon"):
+        return _daemon_command(args)
 
     if args.command == "log":
         return _log_command(args)
@@ -159,3 +178,44 @@ def _log_command(args) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _daemon_command(args: argparse.Namespace) -> int:
+    from . import daemon
+
+    for stream in (sys.stdout, sys.stderr):  # window titles carry any script; agents read UTF-8
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+    if args.command == "daemon":
+        if args.stop:
+            print("stopped" if daemon.stop() else "no daemon was running")
+            return 0
+        if args.status:
+            state = daemon.read_state()
+            alive = bool(state and daemon._alive(state))
+            print(f"running pid={state['pid']} port={state['port']}" if alive else "not running")
+            return 0 if alive else 1
+        if daemon.ensure_running(start=False):
+            print("a daemon is already running", file=sys.stderr)
+            return 1
+        from .server import run
+
+        run(daemon=True, idle_minutes=args.idle_minutes)
+        return 0
+    try:
+        if args.command == "tools":
+            for t in daemon.list_tools():
+                props = (t.inputSchema or {}).get("properties", {})
+                need = set((t.inputSchema or {}).get("required", []))
+                params = " ".join(k if k in need else f"[{k}]" for k in props)
+                first = (t.description or "").strip().split("\n")[0]
+                print(f"{t.name} {params}\n    {first}")
+            return 0
+        text, is_error = daemon.call(args.tool, daemon.parse_args(args.args),
+                                     start=not args.no_start)
+    except (ValueError, RuntimeError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(text)
+    return 1 if is_error else 0

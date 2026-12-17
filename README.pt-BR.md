@@ -162,6 +162,26 @@ Para remover uma integração, rode `deskreins uninstall --client <nome>` com o 
 arquivos que ele mesmo criou, faz backup de toda configuração que altera e não toca no resto do seu
 `AGENTS.md` ou `GEMINI.md`.
 
+<details>
+<summary><b>Sem MCP? Use pelo terminal</b></summary>
+
+Um agente que só roda comandos usa as mesmas ferramentas com `deskreins call`. A primeira chamada sobe
+um daemon local que guarda a última observação, então os ids de um comando valem no seguinte:
+
+```powershell
+deskreins call observe
+deskreins call click target=12 why="abrir o menu Arquivo"
+deskreins call type text="olá" target="Pesquisar" why="pesquisar"
+deskreins tools            # todas as ferramentas e seus parâmetros
+deskreins daemon --stop    # ele também sai sozinho após 30 minutos parado
+```
+
+Os valores são lidos como JSON quando possível (`target=12`, `expect='{"text":"Salvo"}'`), senão como
+texto. As capturas de tela viram arquivos de imagem e o caminho é impresso. O código de saída é 1 quando
+a ferramenta devolveu erro. O daemon só escuta em 127.0.0.1 e exige um token guardado na sua pasta de
+configurações.
+</details>
+
 ## 🧰 Ferramentas
 
 | Ferramenta | O que faz | Dica MCP |

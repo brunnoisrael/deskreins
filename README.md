@@ -163,6 +163,26 @@ To remove an integration, run `deskreins uninstall --client <name>` with the sam
 deletes files it wrote, backs up every config it changes, and leaves the rest of your `AGENTS.md` or
 `GEMINI.md` alone.
 
+<details>
+<summary><b>No MCP? Drive it from a shell</b></summary>
+
+An agent that can only run commands can use the same tools through `deskreins call`. The first call
+starts a local daemon that keeps the last observation, so ids from one command work in the next:
+
+```powershell
+deskreins call observe
+deskreins call click target=12 why="open the File menu"
+deskreins call type text="hello" target="Search" why="search for it"
+deskreins tools            # every tool and its parameters
+deskreins daemon --stop    # it also exits by itself after 30 idle minutes
+```
+
+Values are read as JSON when they can be (`target=12`, `expect='{"text":"Saved"}'`), otherwise as text.
+Screenshots are saved as image files and their path is printed. The exit code is 1 when the tool
+returned an error. The daemon listens only on 127.0.0.1 and needs a token that is stored in your
+settings folder.
+</details>
+
 ## 🧰 Tools
 
 | Tool | What it does | Hints |

@@ -1925,7 +1925,8 @@ def _start_overlay(deps: Deps):
         return None
 
 
-def run() -> None:
+def run(daemon: bool = False, idle_minutes: float | None = None) -> None:
+    """Serve MCP over stdio, or with `daemon` over local HTTP for `deskreins call`."""
     enable_dpi_awareness()
     cfg = load_config()
     set_language(cfg.language)
@@ -1970,7 +1971,13 @@ def run() -> None:
         control.hooks_running or (overlay_thread is not None and overlay_thread.is_alive())
     )
     try:
-        app.run()  # stdio
+        if daemon:
+            from . import daemon as daemon_mod
+
+            daemon_mod.serve(app, idle_minutes=daemon_mod.DEFAULT_IDLE_MINUTES
+                             if idle_minutes is None else idle_minutes)
+        else:
+            app.run()  # stdio
     finally:
         try:
             input_mod.release_all()
