@@ -1,0 +1,19 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "deskreins",
+  "version": "0.3.5",
+  "description": "Windows computer use for Claude Code: a desktop subagent that sees the screen and drives mouse and keyboard in any app, with a visible overlay and a stop key.",
+  "author": {
+    "name": "Brunno Israel"
+  },
+  "homepage": "https://github.com/brunnoisrael/deskreins",
+  "repository": "https://github.com/brunnoisrael/deskreins",
+  "license": "MIT",
+  "keywords": [
+    "windows",
+    "computer-use",
+    "desktop",
+    "automation",
+    "mcp"
+  ]
+}

@@ -164,6 +164,10 @@ _EXPECT_POLL_S = 0.25
 _GUARD_HALF = 40  # coordinate guard: half size, in screenshot pixels, of the compared patch
 _GUARD_SSIM = 0.8  # below this the patch is "different" (benign redraws stay above ~0.97)
 _REPEAT_LIMIT = 3  # identical calls with identical outcomes before the loop hint
+# Actions in a row with no observe and no met `expect` before the "verify before done" note.
+# Falsely claiming success causes most computer-use failures (86-95% in VLAA-GUI); the note
+# costs the agent no step.
+_UNVERIFIED_NOTE_EVERY = 4
 _LAUNCH_POLLS = 24  # x 0.25 s: how long launch waits for the new window
 _PROBE_EDGE = 160  # thumbnail size for the post-action screen comparison
 STOPPED_MSG = "stopped: user pressed stop; wait for the user"
@@ -399,6 +403,7 @@ class _Server:
         self._last_sig: tuple | None = None  # loop guard (see _repeat_hint)
         self._streak = 0
         self._loop_guard = LoopGuard(repeat_limit=_REPEAT_LIMIT)
+        self._unverified = 0  # actions since the last observe or met expect
         self._bandit = ExecutionBandit(deps.bandit_db)
         self._graph = TransitionGraph()
         self._last_fp: tuple[str, str] | None = None
@@ -1560,7 +1565,7 @@ class _Server:
         async def screenshot(region: dict | None = None, monitor: int | None = None) -> list:
             """Plain screenshot (no element ids). `region` {x1,y1,x2,y2} in last-screenshot
             coordinates, or `monitor` index; default whole virtual desktop. Replaces the
-            coordinate space for later actions."""
+            coordinate space for later actions. Not for acting on elements: use observe."""
             return await s._run(s._safe_read, s.screenshot, region, monitor)
 
         @tool(name="zoom")
@@ -1580,7 +1585,7 @@ class _Server:
             PostMessage without moving the mouse or stealing focus, or returns needs_foreground.
             Optional `expect`: a text that should appear, or {"window", "text", "gone",
             "timeout"}; the server waits for it and answers `unexpected` if it does not happen.
-            """
+            Not for entering text (type, set_value) or menu items (invoke_menu)."""
             return await s._run(s.click, target, why, button, count, obs, expect, background)
 
         @tool(name="type")
@@ -1599,7 +1604,8 @@ class _Server:
             """Press one key or chord in the focused window. Any key is allowed, the Windows
             key included. Examples: "ctrl+s", "enter", "escape", "alt+f4", "shift+tab",
             "win+r", "win+d", "ctrl+l" (browser address bar), "pagedown", "f5". Optional
-            `expect` as in click (e.g. key "ctrl+s" with expect {"window": "Save As"})."""
+            `expect` as in click (e.g. key "ctrl+s" with expect {"window": "Save As"}).
+            Not for text: use type."""
             return await s._run(s.key, keys, why, obs, expect)
 
         @tool(name="scroll")
@@ -1620,7 +1626,8 @@ class _Server:
         async def focus_window(window: str, why: str, obs: int | None = None,
                                expect: str | dict | None = None) -> str:
             """Bring a window to the front by title substring, exe name or hwnd (see the
-            windows list in observe). Optional `expect` as in click."""
+            windows list in observe), then observe: [ids] come from the front window only.
+            Optional `expect` as in click. Not for starting an app: use launch."""
             return await s._run(s.focus_window, window, why, obs, expect)
 
         @tool(name="launch")
@@ -1628,7 +1635,9 @@ class _Server:
                          expect: str | dict | None = None) -> str:
             """Start an application by name (e.g. "notepad", "msedge", "calc", or a
             shell:AppsFolder\\... id) OR open a web page directly by passing its "https://..."
-            URL (one step, no need to focus the address bar). Optional `expect` as in click."""
+            URL (one step, no need to focus the address bar), a Settings page
+            ("ms-settings:display") or a folder ("C:\\Users", "shell:Downloads"). Optional
+            `expect` as in click. Not for opening files: open the app, then its Open dialog."""
             return await s._run(s.launch, app, why, obs, expect)
 
         @tool(name="wait_for")
@@ -1720,6 +1729,7 @@ class _Server:
                     _text("ok: test_image"),
                 ]
 
+        self._register_knowledge()
         if self._tool_profile() == "core":
             for name in list(mcp._tool_manager._tools):
                 if name not in CORE_TOOLS and name != "test_image":
@@ -1727,6 +1737,58 @@ class _Server:
         self._tool_names = frozenset(mcp._tool_manager._tools)
         mcp._mcp_server.instructions = _instructions(self._tool_names)
         self._install_contract()
+
+    def _register_knowledge(self) -> None:
+        """The operating skill and the app guides as MCP resources under skill:// (the URI
+        scheme of the MCP skills extension), plus a `desktop_task` prompt. Clients that read
+        resources or show prompts (Gemini CLI turns prompts into slash commands) get them;
+        every other client still has app_guide and the instructions."""
+        mcp = self.app
+
+        @mcp.resource(f"{SKILL_URI}/SKILL.md", name="desktop-control", mime_type="text/markdown",
+                      description="How to operate the Windows desktop with deskreins: the "
+                                  "observe -> act -> verify loop, tools, finishing and reporting.")
+        def skill_md() -> str:
+            return _skill_markdown()
+
+        def reader(g: guides_mod.Guide) -> Callable[[], str]:
+            def guide_md() -> str:
+                return f"# {g.title}\n{g.body}\n"
+            return guide_md
+
+        for g in guides_mod.all_guides():
+            guide_md = reader(g)
+            mcp.resource(f"{SKILL_URI}/apps/{g.name}.md", name=f"guide-{g.name}",
+                         mime_type="text/markdown",
+                         description=f"{g.title}: {g.description}")(guide_md)
+
+        @mcp.prompt(name="desktop_task", title="Do a task on the Windows desktop",
+                    description="Start a desktop task with the deskreins working method.")
+        def desktop_task(goal: str) -> str:
+            return (f"Do this on my Windows desktop with the deskreins tools: {goal}\n\n"
+                    "Work step by step: observe first; if the app in front has a guide, call "
+                    "app_guide for it; act on numbered element ids from the latest observe, with "
+                    "a short `why`; read each result's `after:` line; observe again. Keep going "
+                    "until the goal is visibly done, then report what you did and the evidence "
+                    "(the after: lines or what the last observe shows). Ask me before paying, "
+                    "sending, deleting permanently or accepting terms.")
+
+    def _verification_note(self, name: str, result: Any) -> list[str]:
+        """Count actions since the last look at the screen; every few, remind the agent to
+        observe before it reports the task done."""
+        if name in ("observe", "screenshot"):
+            self._unverified = 0
+            return []
+        if TOOL_META.get(name, ("", "read"))[1] == "read":
+            return []
+        if "\nexpect: met" in _result_text(result):
+            self._unverified = 0
+            return []
+        self._unverified += 1
+        if self._unverified % _UNVERIFIED_NOTE_EVERY:
+            return []
+        return [f"{self._unverified} actions since you last observed the screen or had an "
+                "`expect` met; observe and check the result before you report the task done"]
 
     def _tool_profile(self) -> str:
         env = os.environ.get("DESKREINS_TOOLS", "").strip().lower()
@@ -1764,9 +1826,34 @@ class _Server:
                     raise
                 return CallToolResult(content=[_text(contract.teach_validation_error(
                     name, cause.errors(), schema))], isError=True)
+            notes += self._verification_note(name, result)
             return _with_notes(result, notes)
 
         manager.call_tool = call_tool
+
+
+SKILL_URI = "skill://deskreins/desktop-control"
+
+
+def _skill_markdown() -> str:
+    from .install.codex import skill_markdown
+
+    lines = [skill_markdown().rstrip(), "", "## App guides",
+             "Fast paths, shortcuts and pitfalls per app (also the app_guide tool):"]
+    for g in guides_mod.all_guides():
+        lines.append(f"- [{g.title}](apps/{g.name}.md): {g.description}")
+    return "\n".join(lines) + "\n"
+
+
+def _result_text(result: Any) -> str:
+    content = result.content if isinstance(result, CallToolResult) else (
+        result[0] if isinstance(result, tuple) else result)
+    if isinstance(content, str):
+        return content
+    try:
+        return "\n".join(c.text for c in content if getattr(c, "type", "") == "text")
+    except TypeError:
+        return ""
 
 
 def _with_notes(result: Any, notes: list[str]) -> Any:

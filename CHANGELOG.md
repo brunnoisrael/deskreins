@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (verification, knowledge over MCP, distribution)
+- A `note:` every 4 actions in a row with no `observe` and no met `expect`: observe and check
+  before reporting the task done (false "done" is the most common computer-use failure).
+- The operating skill and every app guide as MCP resources (`skill://deskreins/desktop-control/...`)
+  and a `desktop_task` prompt (a slash command in Gemini CLI).
+- Claude Code plugin and marketplace (`plugins/claude-code`, `.claude-plugin/marketplace.json`),
+  generated from the installer templates by `scripts/build_plugins.py` and kept in sync by a test:
+  `/plugin install deskreins --marketplace brunnoisrael/deskreins`.
+
+### Improved
+- Tool descriptions say when not to use a tool (click vs type, key vs type, focus_window vs launch,
+  screenshot vs observe) and what launch opens.
+
 ### Added (app knowledge and small models)
 - `app_guide(app, topic?)`: per-app fast paths, keyboard shortcuts and pitfalls for Windows,
   Settings, File Explorer, browsers, Notepad, Excel, Word, PowerPoint and Paint, served as a

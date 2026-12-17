@@ -99,6 +99,13 @@ Cria `.claude/agents/desktop.md` com o servidor declarado **inline**, então só
 ele e sua sessão principal nunca carrega as ferramentas de tela. Também adiciona a skill
 `desktop-control` e uma regra sempre ativa em `.claude/rules/`. Aceite o aviso de confiança da pasta na
 primeira vez.
+
+Ou instale como plugin (o mesmo subagente e a mesma skill; o servidor sobe com `uvx`), de dentro do
+Claude Code 2.1.275 ou mais novo:
+
+```text
+/plugin install deskreins --marketplace brunnoisrael/deskreins
+```
 </details>
 
 <details>

@@ -100,6 +100,13 @@ deskreins install --client claude-code --scope global   # all projects (~/.claud
 This writes `.claude/agents/desktop.md` with the server declared **inline**, so only that subagent
 connects to it and your main session never carries the screen tools. It also adds a `desktop-control`
 skill and an always-on rule in `.claude/rules/`. Accept the folder-trust prompt the first time.
+
+Or install it as a plugin (the same subagent and skill; the server starts with `uvx`), from inside
+Claude Code 2.1.275 or later:
+
+```text
+/plugin install deskreins --marketplace brunnoisrael/deskreins
+```
 </details>
 
 <details>

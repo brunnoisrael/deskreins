@@ -227,3 +227,18 @@ def test_log_command_tail_and_verify(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "click" in out and "changed" in out and "open the menu" in out
     assert main(["log", "--verify"]) == 0 and "ok: 1 chained entries" in capsys.readouterr().out
+
+
+def test_claude_code_plugin_files_match_the_templates():
+    """plugins/claude-code and the marketplace are generated: run scripts/build_plugins.py."""
+    from pathlib import Path
+
+    from deskreins.install.claude_code import plugin_files
+
+    root = Path(__file__).resolve().parent.parent
+    version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    for rel, text in plugin_files(version).items():
+        assert (root / rel).read_text(encoding="utf-8") == text, (
+            f"{rel} is stale: run `uv run python scripts/build_plugins.py`")
+    agent = (root / "plugins/claude-code/agents/desktop.md").read_text(encoding="utf-8")
+    assert 'command: "uvx"' in agent and 'args: ["deskreins"]' in agent

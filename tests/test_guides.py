@@ -71,3 +71,16 @@ async def test_core_profile_offers_fewer_tools(deps, monkeypatch):
     assert "invoke_menu" not in core.instructions and "zoom" not in names
     r = await call(core, "batch", {"why": "x", "steps": [{"tool": "wait", "seconds": 0}]})
     assert r.startswith("ok: batch done"), r  # batch still runs every action tool
+
+
+async def test_skill_and_guides_as_resources_and_a_prompt(app):
+    uris = {str(r.uri) for r in await app.list_resources()}
+    assert "skill://deskreins/desktop-control/SKILL.md" in uris
+    assert "skill://deskreins/desktop-control/apps/excel.md" in uris
+    skill = (await app.read_resource("skill://deskreins/desktop-control/SKILL.md"))[0].content
+    assert skill.startswith("---\nname: desktop-control\n") and "(apps/excel.md)" in skill
+    guide = (await app.read_resource("skill://deskreins/desktop-control/apps/excel.md"))[0].content
+    assert guide.startswith("# Microsoft Excel") and "ctrl+g" in guide
+    prompts = {p.name: p for p in await app.list_prompts()}
+    msg = await app.get_prompt("desktop_task", {"goal": "save the note"})
+    assert "desktop_task" in prompts and "save the note" in msg.messages[0].content.text

@@ -45,12 +45,12 @@ def _paths(root: Path, scope: str) -> dict[str, Path]:
     }
 
 
-def agent_markdown() -> str:
+def agent_markdown(cmd: list[str] | None = None) -> str:
     tpl = load_template("desktop_agent.md")
     _, front, body = tpl.split("---", 2)
     desc = next(ln.split(":", 1)[1].strip() for ln in front.splitlines()
                 if ln.startswith("description:"))
-    cmd = server_command()
+    cmd = cmd or server_command()
     return (
         "---\n"
         "name: desktop\n"
@@ -63,6 +63,42 @@ def agent_markdown() -> str:
         f"      args: {json.dumps(cmd[1:])}\n"
         "---\n" + body.lstrip("\n")
     )
+
+
+PLUGIN_DIR = "plugins/claude-code"
+
+
+def plugin_files(version: str) -> dict[str, str]:
+    """The Claude Code plugin (repo-relative path -> text): the `desktop` subagent with the
+    server declared inline (started with uvx, so it needs nothing installed) and the skill.
+    Regenerate with `python scripts/build_plugins.py`; a test keeps the files in sync."""
+    manifest = {
+        "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+        "name": SERVER_NAME,
+        "version": version,
+        "description": "Windows computer use for Claude Code: a desktop subagent that sees the "
+                       "screen and drives mouse and keyboard in any app, with a visible overlay "
+                       "and a stop key.",
+        "author": {"name": "Brunno Israel"},
+        "homepage": "https://github.com/brunnoisrael/deskreins",
+        "repository": "https://github.com/brunnoisrael/deskreins",
+        "license": "MIT",
+        "keywords": ["windows", "computer-use", "desktop", "automation", "mcp"],
+    }
+    market = {
+        "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+        "name": SERVER_NAME,
+        "owner": {"name": "Brunno Israel"},
+        "description": "deskreins: Windows computer use for coding agents.",
+        "plugins": [{"name": SERVER_NAME, "source": f"./{PLUGIN_DIR}",
+                     "description": manifest["description"], "version": version}],
+    }
+    return {
+        f"{PLUGIN_DIR}/.claude-plugin/plugin.json": json.dumps(manifest, indent=2) + "\n",
+        f"{PLUGIN_DIR}/agents/desktop.md": agent_markdown(["uvx", SERVER_NAME]),
+        f"{PLUGIN_DIR}/skills/desktop-control/SKILL.md": skill_text("claude-code"),
+        ".claude-plugin/marketplace.json": json.dumps(market, indent=2) + "\n",
+    }
 
 
 def _save_or_drop(path: Path, cfg: dict, comments: bool) -> None:

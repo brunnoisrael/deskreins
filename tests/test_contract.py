@@ -123,3 +123,13 @@ def test_install_vision_off_is_written_into_the_server_command(tmp_path, monkeyp
                      "--vision", "off"]) == 0
     text = (tmp_path / ".codex" / "config.toml").read_text(encoding="utf-8")
     assert '"--vision"' in text and '"off"' in text
+
+
+async def test_note_after_several_unverified_actions(app, deps):
+    await call(app, "observe", {})
+    texts = [await call(app, "key", {"keys": f"f{i}", "why": "x"}) for i in range(1, 6)]
+    assert ["actions since you last observed" in t for t in texts] == [False, False, False,
+                                                                       True, False]
+    await call(app, "observe", {})
+    for i in range(1, 4):
+        assert "actions since" not in await call(app, "key", {"keys": f"f{i}", "why": "x"})
