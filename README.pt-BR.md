@@ -242,7 +242,11 @@ coordinate_guard = true           # recusa clique por coordenada se a tela ali m
 language = "auto"                 # texto do overlay: auto (idioma do Windows), en, pt
 bubble_corner = "bottom-right"
 max_image_edge = 1568             # maior lado do screenshot enviado ao modelo
+vision = "on"                     # "off": só texto, para modelos que não leem imagem
 ```
+
+Para um modelo só-texto, `deskreins install --client <nome> --vision off` grava a opção na
+configuração do cliente; `observe(image=false)` dispensa o screenshot numa chamada.
 
 ## ❓ Perguntas frequentes
 

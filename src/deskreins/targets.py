@@ -140,6 +140,9 @@ def resolve(target: int | dict | str, store: ObservationStore,
                           "screenshot coordinates")
     e = obs.elements.get(eid)
     if e is None:
-        raise _stale("element id is not from the latest observation; observe again")
+        ids = sorted(obs.elements)
+        span = f"ids {ids[0]}..{ids[-1]}" if ids else "no element ids"
+        raise _stale(f"element id {eid} is not in the latest observation obs={obs.gen} "
+                     f"({span}); pick an id from it, use the element's name, or observe again")
     _check_fresh(e, obs.window)
     return Resolved(((e.rect[0] + e.rect[2]) // 2, (e.rect[1] + e.rect[3]) // 2), e, obs.window)

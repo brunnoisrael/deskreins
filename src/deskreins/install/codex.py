@@ -28,6 +28,9 @@ from .common import (
 BEGIN = f"<!-- {SERVER_NAME}:begin (managed by the {SERVER_NAME} installer) -->"
 END = f"<!-- {SERVER_NAME}:end -->"
 _STARTUP_TIMEOUT_S = 30  # first start imports Qt and warms up UI Automation
+# Codex's default is 60 s per tool call: a batch with waits, or an overlay confirmation the user
+# takes time to answer, would be cut off as an error.
+_TOOL_TIMEOUT_S = 300
 
 
 def _load(path: Path) -> dict:
@@ -105,6 +108,7 @@ def install_codex(root: Path, scope: str = "project") -> list[Path]:
         "command": cmd[0],
         "args": cmd[1:],
         "startup_timeout_sec": _STARTUP_TIMEOUT_S,
+        "tool_timeout_sec": _TOOL_TIMEOUT_S,
     }
     if scope == "project":
         print("note: Codex reads .codex/config.toml only in trusted projects; "

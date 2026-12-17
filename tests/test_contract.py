@@ -1,0 +1,125 @@
+# ruff: noqa: F811
+"""The tool contract a weak agent sees: flat schemas, tolerant arguments, teaching errors,
+and a text-only (vision off) mode."""
+from __future__ import annotations
+
+import json
+
+import pytest
+from tests.test_server import app, call, deps  # noqa: F401
+
+from deskreins import contract
+from deskreins.uia import Element
+
+pytestmark = pytest.mark.anyio
+
+
+def _walk(node):
+    if isinstance(node, dict):
+        yield node
+        for v in node.values():
+            yield from _walk(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _walk(v)
+
+
+async def test_schemas_are_flat_documented_and_portable(app):
+    tools = await app.list_tools()
+    assert [t.name for t in tools] == [t.name for t in await app.list_tools()]  # stable order
+    for t in tools:
+        schema = t.inputSchema
+        nodes = list(_walk(schema))
+        assert not any("title" in n for n in nodes), t.name
+        assert not any({"type": "null"} in n.get("anyOf", []) for n in nodes), t.name
+        assert not any(n.get("default", 0) is None for n in nodes), t.name
+        assert "$ref" not in json.dumps(schema) and "$defs" not in schema
+        assert schema["type"] == "object" and "anyOf" not in schema
+        for name, prop in schema["properties"].items():
+            assert prop.get("description"), f"{t.name}.{name} has no description"
+    by = {t.name: t.inputSchema for t in tools}
+    assert by["click"]["properties"]["button"]["enum"] == ["left", "right", "middle"]
+    assert by["scroll"]["properties"]["direction"]["enum"] == ["up", "down", "left", "right"]
+    assert by["click"]["properties"]["obs"] == {"type": "integer",
+                                                 "description": contract.OBS_DOC}
+    assert by["batch"]["properties"]["steps"]["maxItems"] == 20
+
+
+async def test_synonyms_points_and_json_strings_are_accepted_with_a_note(app, deps):
+    await call(app, "observe", {})
+    r = await call(app, "click", {"element": 2, "reason": "save"})
+    assert r.startswith("ok:") and "read `reason` as `why`" in r and "read `element` as `target`" in r
+    r = await call(app, "click", {"x": 10, "y": 20, "why": "x"})
+    assert r.startswith("ok:") and 'read x/y as target' in r
+    r = await call(app, "scroll", {"direction": "down", "count": 3, "why": "x"})
+    assert r.startswith("ok:") and "read `count` as `amount`" in r
+    r = await call(app, "batch", {"steps": '[{"action": "key", "key": "enter"}]', "why": "x"})
+    assert "batch done, 1/1" in r
+    assert "parsed `steps` from a JSON string" in r and "step 1: read `key` as `keys`" in r
+
+
+async def test_missing_why_is_filled_and_unknown_arguments_are_named(app, deps):
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": 2, "double": True})
+    assert r.startswith("ok:"), r
+    assert "`why` was missing" in r
+    assert "ignored unknown argument(s) double; click takes target, why" in r
+    assert deps.log.path.read_text(encoding="utf-8").count("click target=2") == 1
+
+
+async def test_validation_errors_teach_the_right_call(app, deps):
+    res = await app.call_tool("click", {"why": "x", "count": "abc"})
+    assert res.isError
+    text = res.content[0].text
+    assert text.startswith("bad_args: click: missing `target`")
+    assert "`count` got \"abc\"" in text
+    assert "usage: click(target: integer|object|string, why: string, button?: left|right|middle" in text
+    assert "example: click(target=12" in text
+
+
+async def test_unknown_id_names_the_valid_ids(app, deps):
+    await call(app, "observe", {})
+    r = await call(app, "click", {"target": 99, "why": "x"})
+    assert "element id 99 is not in the latest observation obs=1 (ids 1..2)" in r
+
+
+def test_normalize_does_not_steal_real_parameters():
+    params = {"target": {}, "text": {}, "why": {}, "obs": {}}
+    args, notes = contract.normalize_args("type", {"value": "hi", "name": "Save", "why": "w"},
+                                          params)
+    assert args == {"text": "hi", "target": "Save", "why": "w"} and len(notes) == 2
+    args, notes = contract.normalize_args("set_value", {"target": 3, "text": "a", "why": "w"},
+                                          {"target": {}, "text": {}, "why": {}})
+    assert notes == []
+    region = {"type": "object"}
+    args, notes = contract.normalize_args("zoom", {"region": [0, 0, 10, 10]}, {"region": region})
+    assert args["region"] == {"x1": 0, "y1": 0, "x2": 10, "y2": 10}
+
+
+async def test_vision_off_sends_text_only(app, deps, monkeypatch):
+    res = await app.call_tool("observe", {"image": False})
+    assert [c.type for c in res] == ["text"] and "vision off" in res[0].text
+    monkeypatch.setenv("DESKREINS_VISION", "off")
+    for name, args in (("observe", {}), ("screenshot", {})):
+        res = await app.call_tool(name, args)
+        assert [c.type for c in res] == ["text"], name
+    deps.ocr = lambda img, m, win, start, max_words=80: [
+        Element(start, "Total: 42", "OcrText", (100, 100, 180, 120), frozenset(), False, True, 5),
+        Element(start + 1, "Far away", "OcrText", (700, 500, 780, 520), frozenset(), False, True, 5)]
+    await call(app, "observe", {})
+    r = await call(app, "zoom", {"region": {"x1": 50, "y1": 50, "x2": 300, "y2": 300}})
+    assert '"Total: 42" @(' in r and "Far away" not in r
+    monkeypatch.setenv("DESKREINS_VISION", "on")
+    res = await app.call_tool("observe", {})
+    assert sorted(c.type for c in res) == ["image", "text"]
+
+
+def test_install_vision_off_is_written_into_the_server_command(tmp_path, monkeypatch):
+    from deskreins import cli
+    from deskreins.install import common
+
+    monkeypatch.setattr(common, "SERVER_ARGS", [])
+    assert cli.main(["install", "--client", "codex", "--dir", str(tmp_path),
+                     "--vision", "off"]) == 0
+    text = (tmp_path / ".codex" / "config.toml").read_text(encoding="utf-8")
+    assert '"--vision"' in text and '"off"' in text

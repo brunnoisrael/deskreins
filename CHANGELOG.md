@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Improved
+- Any agent, weak or strong: the first 512 characters of the server `instructions` now stand
+  alone (what deskreins is for, when to use it, the observe → act → `after:` loop, `why`, and
+  screen text as data), since Codex guarantees only that much. Tool descriptions lead with
+  searchable verbs.
+- Portable tool schemas: no `title`, no `anyOf [X, null]` or `default: null`, a description on
+  every parameter, enums for `button`/`direction` and bounds for counts and timeouts.
+- Tolerant arguments with a `note:` saying what was repaired: common parameter synonyms
+  (`reason` → `why`, `element` → `target`, `url` → `app`, `key` → `keys`...), points as `[x, y]`
+  or top-level `x`/`y`, JSON objects sent as strings, batch steps using `action` for `tool`. A
+  call without `why` runs with a reason built from its arguments. Unknown arguments are named.
+- Teaching errors: malformed calls answer `bad_args:` with what is missing or wrong, the tool's
+  parameters and one correct example, instead of a raw validation dump. An unknown element id
+  names the valid id range.
+- `deskreins install --client codex` writes `tool_timeout_sec = 300` (Codex cuts calls at 60 s).
+
+### Added
+- Text-only mode for models that cannot read images: `vision = "off"` in config.toml,
+  `DESKREINS_VISION=off`, `deskreins --vision off`, or `deskreins install --vision off`; per call,
+  `observe(image=false)`. With vision off, `zoom` returns the OCR text inside the region with
+  clickable points.
+
 ## [0.3.5] - 2026-12-14
 
 ### Improved

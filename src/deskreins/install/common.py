@@ -25,6 +25,10 @@ def _ephemeral(prefix: Path) -> bool:
     return "uv" in parts and "cache" in parts
 
 
+# Extra server arguments the installer writes into every client config (e.g. --vision off).
+SERVER_ARGS: list[str] = []
+
+
 def server_command() -> list[str]:
     """Command an MCP client runs to start the server.
 
@@ -33,11 +37,11 @@ def server_command() -> list[str]:
     is a cache entry, it is the portable `uvx deskreins`.
     """
     if _ephemeral(Path(sys.prefix).resolve()):
-        return ["uvx", "deskreins"]
+        return ["uvx", "deskreins", *SERVER_ARGS]
     exe = Path(sys.executable).resolve()
     if sys.platform == "win32" and exe.name.lower() == "pythonw.exe":
         exe = exe.with_name("python.exe")
-    return [str(exe), "-m", "deskreins"]
+    return [str(exe), "-m", "deskreins", *SERVER_ARGS]
 
 
 def json5_load(text: str) -> dict:

@@ -86,6 +86,8 @@ def test_codex_tools_skill_and_agents_block(tmp_path):
     install_codex(tmp_path, "project")  # idempotent
     cfg = tomllib.loads((tmp_path / ".codex/config.toml").read_text(encoding="utf-8"))
     assert cfg["mcp_servers"]["deskreins"]["args"][-1] == "deskreins"
+    # Codex cuts tool calls at 60 s by default; batches and overlay confirmations need more.
+    assert cfg["mcp_servers"]["deskreins"]["tool_timeout_sec"] >= 180
     text = agents.read_text(encoding="utf-8")
     assert text.startswith("# My project rules") and text.count("deskreins:begin") == 1
     skill = (tmp_path / ".agents/skills/desktop-control/SKILL.md").read_text(encoding="utf-8")

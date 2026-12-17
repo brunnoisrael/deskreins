@@ -243,7 +243,11 @@ coordinate_guard = true           # refuse a coordinate click if the screen ther
 language = "auto"                 # overlay text: auto (Windows display language), en, pt
 bubble_corner = "bottom-right"
 max_image_edge = 1568             # longest screenshot side sent to the model
+vision = "on"                     # "off": text only, for models that cannot read images
 ```
+
+For a text-only model, `deskreins install --client <name> --vision off` writes the setting into
+that client's config; `observe(image=false)` skips the screenshot for one call.
 
 ## ❓ FAQ
 

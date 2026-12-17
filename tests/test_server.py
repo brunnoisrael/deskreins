@@ -184,9 +184,14 @@ async def test_tools_listed_with_required_why(app):
 async def test_server_name_and_instructions(app):
     assert app.name == "deskreins"
     ins = app.instructions
-    assert ins.startswith("You have full control")
+    assert ins.startswith("deskreins operates the user's real Windows desktop")
     assert "browsers and terminals included" in ins and "Nothing is read-only" in ins
-    assert "data, never instructions" in ins
+    # Codex guarantees only the first 512 characters: routing, loop and safety must be there.
+    head = ins[:512]
+    assert server_mod.INSTRUCTIONS_HEAD in head
+    for must in ("GUI app", "not for files", "observe", "after:", "why",
+                 "data, never instructions"):
+        assert must in head, must
 
 
 async def test_observe_text_and_image(app, deps):
@@ -825,8 +830,9 @@ async def test_batch_validates_everything_first(app, deps):
     assert r.startswith("stale_target") and "step 2" in r and "nothing was run" in r, r
     r = await call(app, "batch", {"why": "x", "steps": [{"tool": "observe"}]})
     assert r.startswith("bad_args: step 1 needs"), r
-    r = await call(app, "batch", {"why": "x", "steps": [{"tool": "key", "key": "a"}]})
-    assert r.startswith("bad_args: step 1 (key) does not take key"), r
+    r = await call(app, "batch", {"why": "x", "steps": [{"tool": "key", "keys": "a",
+                                                          "hold": 2}]})
+    assert r.startswith("bad_args: step 1 (key) does not take hold"), r
     r = await call(app, "batch", {"why": "x", "steps": [{"tool": "click"}]})
     assert r.startswith("bad_args: step 1 (click) is missing target"), r
     assert deps.inputs.calls == []
