@@ -1,5 +1,9 @@
+# ruff: noqa: F811
 import json
 import tomllib
+
+import pytest
+from tests.test_server import app, deps  # noqa: F401
 
 from deskreins.cli import main
 from deskreins.install import (
@@ -242,3 +246,29 @@ def test_claude_code_plugin_files_match_the_templates():
             f"{rel} is stale: run `uv run python scripts/build_plugins.py`")
     agent = (root / "plugins/claude-code/agents/desktop.md").read_text(encoding="utf-8")
     assert 'command: "uvx"' in agent and 'args: ["deskreins"]' in agent
+
+
+@pytest.mark.anyio
+async def test_mcpb_bundle_is_in_sync_and_links_are_well_formed(app):
+    """mcpb/ is what scripts/build_mcpb.py writes; rerun it after changing tools or version."""
+    import base64
+    import tomllib
+    from pathlib import Path
+    from urllib.parse import parse_qs, unquote, urlsplit
+
+    from deskreins.install import mcpb
+
+    root = Path(__file__).resolve().parent.parent
+    version = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    files = mcpb.bundle_files(version, mcpb.tool_summaries(await app.list_tools()))
+    for rel, text in files.items():
+        assert (root / rel).read_text(encoding="utf-8") == text, f"{rel} is stale: run build_mcpb.py"
+    assert (root / mcpb.BUNDLE_DIR / "icon.png").exists()
+    links = mcpb.install_links()
+    assert json.loads(unquote(links["vscode"].split("?", 1)[1])) == {
+        "name": "deskreins", "command": "uvx", "args": ["deskreins"]}
+    assert unquote(links["vscode_web"].split("url=", 1)[1]) == links["vscode"]
+    cfg = parse_qs(urlsplit(links["cursor"]).query)["config"][0]
+    assert json.loads(base64.b64decode(cfg)) == {"command": "uvx", "args": ["deskreins"]}
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert links["vscode_web"] in readme and links["cursor"] in readme

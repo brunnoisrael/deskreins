@@ -1,0 +1,143 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/dist/mcpb-manifest.schema.json",
+  "manifest_version": "0.4",
+  "name": "deskreins",
+  "display_name": "deskreins",
+  "version": "0.3.5",
+  "description": "Operate any Windows app and the browser: UI Automation plus screenshots, a visible overlay and a stop key.",
+  "long_description": "deskreins lets Claude see and operate the real Windows desktop: it reads the screen through UI Automation and screenshots, clicks, types, scrolls and drags in any app, web browsers included. Every action shows on a visible overlay, the user can stop it at once with a hotkey, typing into password fields is refused, and unknown apps ask before the first action.",
+  "author": {
+    "name": "Brunno Israel",
+    "url": "https://github.com/brunnoisrael"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/brunnoisrael/deskreins"
+  },
+  "homepage": "https://github.com/brunnoisrael/deskreins",
+  "documentation": "https://github.com/brunnoisrael/deskreins#readme",
+  "support": "https://github.com/brunnoisrael/deskreins/issues",
+  "icon": "icon.png",
+  "license": "MIT",
+  "keywords": [
+    "windows",
+    "desktop",
+    "computer-use",
+    "ui-automation",
+    "browser"
+  ],
+  "server": {
+    "type": "uv",
+    "entry_point": "server/main.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${__dirname}",
+        "server/main.py"
+      ],
+      "env": {
+        "DESKREINS_TEXT_ONLY": "${user_config.text_only}",
+        "DESKREINS_CORE_TOOLS": "${user_config.core_tools}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "observe",
+      "description": "Look at the screen: call first and after every action."
+    },
+    {
+      "name": "screenshot",
+      "description": "Take a plain screenshot, without element ids: the whole desktop, a `monitor` index, or a `region` {x1,y1,x2,y2} in last-screenshot coordinates."
+    },
+    {
+      "name": "zoom",
+      "description": "Magnified view of `region` {x1,y1,x2,y2} (last-screenshot coordinates) to read small text."
+    },
+    {
+      "name": "click",
+      "description": "Click an element id from the last observe (e.g."
+    },
+    {
+      "name": "type",
+      "description": "Type text (any Unicode, accents included) in any app."
+    },
+    {
+      "name": "key",
+      "description": "Press one key or chord in the focused window."
+    },
+    {
+      "name": "scroll",
+      "description": "Scroll up|down|left|right by `amount` mouse-wheel notches (default 3) at `target` (element id or {\"x\",\"y\"}); default the center of the last screenshot."
+    },
+    {
+      "name": "drag",
+      "description": "Drag and drop with the left mouse button: press at `start`, move, release at `end` (element ids, names or {\"x\",\"y\"} points in last-screenshot coordinates)."
+    },
+    {
+      "name": "focus_window",
+      "description": "Bring a window to the front by title substring, exe name or hwnd (see the windows list in observe), then observe: [ids] come from the front window only."
+    },
+    {
+      "name": "launch",
+      "description": "Start an application by name (e.g."
+    },
+    {
+      "name": "wait_for",
+      "description": "Wait until a window (title part, exe or hwnd) is open, and/or until `text` shows in the front window's title or UI elements (or in that window's, with `window`)."
+    },
+    {
+      "name": "set_value",
+      "description": "Replace the whole value of a field (an element id or name from observe with {value} in its patterns) through UI Automation, then read it back: no typing, no cli."
+    },
+    {
+      "name": "invoke_menu",
+      "description": "Invoke a menu item by path (e.g."
+    },
+    {
+      "name": "batch",
+      "description": "Run up to 20 actions in order without observing in between, for a sequence you can predict (e.g."
+    },
+    {
+      "name": "app_guide",
+      "description": "Get an app's fast paths, keyboard shortcuts and pitfalls before working in it (excel, word, powerpoint, browser, explorer, settings, notepad, paint, windows)."
+    },
+    {
+      "name": "narrate",
+      "description": "Show your short plan to the user on the screen overlay."
+    },
+    {
+      "name": "session_report",
+      "description": "Report what this session did: every action, its outcome and the user's stops, from the hash-chained log."
+    },
+    {
+      "name": "wait",
+      "description": "Pause a fixed number of seconds (max 30) when there is nothing specific to wait for; prefer wait_for."
+    }
+  ],
+  "tools_generated": true,
+  "user_config": {
+    "text_only": {
+      "type": "boolean",
+      "title": "Text only (no screenshots)",
+      "default": false,
+      "description": "Send element lists and OCR text instead of images, for models that cannot read images."
+    },
+    "core_tools": {
+      "type": "boolean",
+      "title": "Core tools only",
+      "default": false,
+      "description": "Offer 11 essential tools instead of all, for small models."
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "win32"
+    ],
+    "runtimes": {
+      "python": ">=3.11"
+    }
+  }
+}

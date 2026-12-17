@@ -147,6 +147,18 @@ appends the operating guide to a marked block of `GEMINI.md` without touching th
 <details>
 <summary><b>Cursor · VS Code · Claude Desktop · Windsurf · any MCP client</b></summary>
 
+One click, where the client supports it (the server starts with `uvx`, so install
+[uv](https://docs.astral.sh/uv/) first):
+
+- **VS Code**: [Install in VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522deskreins%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522deskreins%2522%255D%257D). You review the entry before it is added.
+- **Cursor**: paste this link in your browser's address bar:
+  `cursor://anysphere.cursor-deeplink/mcp/install?name=deskreins&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJkZXNrcmVpbnMiXX0%3D`
+- **Claude Desktop**: download `deskreins-<version>.mcpb` from the
+  [latest release](https://github.com/brunnoisrael/deskreins/releases/latest) and open it. Claude
+  Desktop manages Python itself; the extension settings offer text-only mode and the core tool set.
+
+Or add this entry by hand:
+
 ```json
 {
   "mcpServers": {

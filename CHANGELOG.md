@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (distribution)
+- Claude Desktop extension: `scripts/build_mcpb.py` generates `mcpb/` (manifest 0.4 with
+  `server.type: "uv"`, a small uv project that pulls deskreins from PyPI, the icon) and with
+  `--pack` validates and packs `dist/deskreins-<version>.mcpb`. Claude Desktop manages Python, so
+  no system Python is needed; the extension settings offer text-only mode and the core tool set.
+- One-click install links for VS Code (`vscode:mcp/install`, through vscode.dev/redirect) and
+  Cursor (`cursor://anysphere.cursor-deeplink/mcp/install`) in the README.
+
 ### Added (thin CLI for shell-only agents)
 - `deskreins call <tool> key=value ...`, `deskreins tools` and `deskreins daemon [--stop|--status]`.
   The first call starts a local daemon (MCP over streamable HTTP on 127.0.0.1, random port, bearer
