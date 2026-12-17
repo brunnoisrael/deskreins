@@ -1214,7 +1214,7 @@ class _Server:
             return f"ok: pressed {keys} in {win.exe}"
         return self._act("key", why, {"keys": keys}, go, expect=expect)
 
-    def scroll(self, direction: str, amount: int, why: str, target: Any = None,
+    def scroll(self, direction: str, why: str, amount: int = 3, target: Any = None,
                obs: int | None = None, expect: Any = None) -> str:
         def go() -> str:
             if direction not in _DIRECTIONS:
@@ -1593,9 +1593,9 @@ class _Server:
 
         @tool(name="screenshot")
         async def screenshot(region: dict | None = None, monitor: int | None = None) -> list:
-            """Plain screenshot (no element ids). `region` {x1,y1,x2,y2} in last-screenshot
-            coordinates, or `monitor` index; default whole virtual desktop. Replaces the
-            coordinate space for later actions. Not for acting on elements: use observe."""
+            """Take a plain screenshot, without element ids: the whole desktop, a `monitor`
+            index, or a `region` {x1,y1,x2,y2} in last-screenshot coordinates. Later point
+            targets use this image's coordinates. Not for acting on elements: use observe."""
             return await s._run(s._safe_read, s.screenshot, region, monitor)
 
         @tool(name="zoom")
@@ -1639,17 +1639,19 @@ class _Server:
             return await s._run(s.key, keys, why, obs, expect)
 
         @tool(name="scroll")
-        async def scroll(direction: str, amount: int, why: str, target: Target | None = None,
+        async def scroll(direction: str, why: str, amount: int = 3, target: Target | None = None,
                          obs: int | None = None, expect: str | dict | None = None) -> str:
-            """Scroll up|down|left|right by `amount` notches at `target` (element id or
-            {"x","y"}); default the center of the last screenshot. Optional `expect` as in click."""
-            return await s._run(s.scroll, direction, amount, why, target, obs, expect)
+            """Scroll up|down|left|right by `amount` mouse-wheel notches (default 3) at
+            `target` (element id or {"x","y"}); default the center of the last screenshot.
+            Optional `expect` as in click."""
+            return await s._run(s.scroll, direction, why, amount, target, obs, expect)
 
         @tool(name="drag")
         async def drag(start: Target, end: Target, why: str, obs: int | None = None,
                        expect: str | dict | None = None) -> str:
-            """Left-button drag from `start` to `end` (element ids or {"x","y"} points in
-            last-screenshot coordinates). Optional `expect` as in click."""
+            """Drag and drop with the left mouse button: press at `start`, move, release at
+            `end` (element ids, names or {"x","y"} points in last-screenshot coordinates).
+            Optional `expect` as in click."""
             return await s._run(s.drag, start, end, why, obs, expect)
 
         @tool(name="focus_window")

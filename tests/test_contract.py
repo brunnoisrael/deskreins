@@ -169,3 +169,17 @@ async def test_uia_click_backs_off_where_it_keeps_failing(app, deps):
     await call(app, "observe", {})
     await call(app, "click", {"target": 2, "why": "save"})
     assert [c[0] for c in deps.inputs.calls] == ["click", "click"]
+
+
+async def test_small_model_slips_seen_in_the_probe_are_repaired(app, deps):
+    """Seen with qwen2.5 7B (bench/toolcall_probe.py): scroll without amount, and a batch drag
+    whose targets came wrapped as {"type": "string", "value": ...}."""
+    await call(app, "observe", {})
+    r = await call(app, "scroll", {"direction": "down", "why": "see more"})
+    assert r.startswith("ok: scrolled down 3"), r
+    await call(app, "observe", {})
+    r = await call(app, "batch", {"why": "x", "steps": [
+        {"tool": "drag", "from": {"type": "string", "value": "Save"},
+         "to": {"type": "string", "value": "Password"}}]})
+    assert r.startswith("ok: batch done"), r
+    assert "step 1: read `from` as `start`" in r

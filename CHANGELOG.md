@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (measured with a small local model)
+- `bench/toolcall_probe.py`: offline probe of how a local model (Ollama) uses the tool contract:
+  call made, expected tool, arguments valid as sent and after repair, plus PA-Tool-style name
+  guessing. With qwen2.5 7B on 22 requests: right tool 91%, valid arguments 73% as sent and 91%
+  after deskreins' argument repair. Name guessing gave 0% exact for every tool (the model invents
+  long names), so no tool was renamed.
+
+### Improved
+- From the probe's misses: `scroll` takes `amount` as optional (default 3); a target wrapped as
+  `{"type": "string", "value": ...}` or `{"id": ...}` is unwrapped; the `screenshot`, `drag` and
+  `scroll` descriptions open with what the tool does.
+
 ### Improved (API actions behind the GUI)
 - A plain left click on a button-like element (UIA Invoke or Toggle pattern) now runs through
   UI Automation instead of the mouse, with the mouse as fallback in the same action when UIA

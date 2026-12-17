@@ -28,3 +28,15 @@ Every head-to-head run compares the **same model and harness** across different 
 ```powershell
 .venv\Scripts\python.exe -m bench.runner --suite all --layers deskreins cua-driver open-computer-use windows-mcp --dry-run
 ```
+
+## Small-model tool-calling probe (offline)
+
+`bench/toolcall_probe.py` measures how a local model (through Ollama) uses the tool contract,
+without touching the desktop: whether it calls a tool, picks the expected one, and sends
+arguments that validate as sent and after deskreins' argument repair. It can also ask the model
+which name it would expect for each tool's description (after PA-Tool).
+
+```powershell
+uv run python -m bench.toolcall_probe --model qwen2.5:7b-instruct --profile all --runs 3 --skip-names
+uv run python -m bench.toolcall_probe --model qwen2.5:7b-instruct --profile core --runs 3 --skip-names
+```

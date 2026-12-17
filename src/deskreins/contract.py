@@ -45,7 +45,7 @@ PARAM_DOCS: dict[tuple[str | None, str], str] = {
     ("type", "target"): "optional; " + TARGET_DOC + "; clicked first. Default: focused field",
     ("key", "keys"): 'one key or chord: "enter", "ctrl+s", "alt+f4", "win+r", "shift+tab"',
     ("scroll", "direction"): "scroll direction",
-    ("scroll", "amount"): "mouse wheel notches",
+    ("scroll", "amount"): "mouse wheel notches, default 3",
     ("scroll", "target"): "optional; where to scroll: " + TARGET_DOC,
     ("drag", "start"): "drag from: " + TARGET_DOC,
     ("drag", "end"): "drag to: " + TARGET_DOC,
@@ -179,6 +179,11 @@ def _maybe_json(value: Any, want: tuple[str, ...]) -> Any:
 
 def _as_point(value: Any) -> Any:
     value = _maybe_json(value, ("{", "["))
+    # {"type": "string", "value": "Save"} or {"id": 12}: a wrapped target from a schema echo.
+    if isinstance(value, dict) and "x" not in value:
+        for key in ("value", "id", "name", "element"):
+            if key in value and len(value) <= 2:
+                return value[key]
     if (isinstance(value, (list, tuple)) and len(value) == 2
             and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value)):
         return {"x": value[0], "y": value[1]}
